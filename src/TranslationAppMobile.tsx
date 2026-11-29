@@ -158,12 +158,6 @@ const AI_BACKEND_DETECT_TIMEOUT_MS = 5000;
 // ~44s in practice, so 60s was cutting it too close and caused real
 // AbortError timeouts - keep this generous.
 const AI_BACKEND_TRANSLATE_TIMEOUT_MS = 150000;
-// /confidence can also trigger the same ensemble re-decoding verify=true
-// does on /translate (see verify_and_improve_translation), plus the Google
-// fallback and Gemma grammar correction, so give it the same generous
-// budget. translateAndSpeak waits on it before showing anything, and falls
-// back to the fast translation if it times out or fails.
-const AI_BACKEND_CONFIDENCE_TIMEOUT_MS = 150000;
 // Whisper large-v3 with beam_size=5/best_of=5 on CPU is considerably slower
 // than a single-pass translation, so this gets a longer budget.
 const AI_BACKEND_SPEECH_TIMEOUT_MS = 90000;
@@ -368,53 +362,6 @@ const translateLocalAI = async (
     confidence: typeof data.confidence === 'number' ? data.confidence : null,
     nameUncertain: data.name_uncertain === true,
   };
-};
-
-// Scores the fast single-pass translation's round-trip confidence via the
-// /confidence endpoint, which may also return a better `translation`
-// (ensemble re-decoding, the Google Translate fallback and, for pa->en, the
-// Gemma grammar-correction pass - see /confidence's docstring).
-// translateAndSpeak awaits this BEFORE showing/speaking anything, so the
-// user only ever sees the final translation (user request 2026-11-27: the
-// old fire-and-forget version swapped in a second translation well after
-// the first was shown, which read as a translation randomly popping up).
-// Returns confidence: null on any failure (network, 500, timeout) so the
-// caller can fall back to the fast translation instead of failing.
-type RefinedTranslationResult = {
-  confidence: number | null;
-  translation?: string;
-  retried?: boolean;
-};
-
-const fetchRefinedTranslation = async (
-  text: string,
-  sourceLang: string,
-  targetLang: string,
-  translation: string,
-  gender: 'm' | 'f',
-): Promise<RefinedTranslationResult> => {
-  try {
-    const response = await fetchWithTimeout(
-      `${getBackendUrl()}/confidence`,
-      {
-        method: 'POST',
-        headers: backendHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({text, source_lang: sourceLang, target_lang: targetLang, translation, gender}),
-      },
-      AI_BACKEND_CONFIDENCE_TIMEOUT_MS,
-    );
-    if (!response.ok) {
-      return {confidence: null};
-    }
-    const data = await response.json();
-    return {
-      confidence: typeof data.confidence === 'number' ? data.confidence : null,
-      translation: typeof data.translation === 'string' ? data.translation : undefined,
-      retried: data.retried === true,
-    };
-  } catch {
-    return {confidence: null};
-  }
 };
 
 type LocalTranscriptionResult = {
@@ -665,7 +612,6 @@ interface UiStrings {
   translationFailed: (err: string) => string;
   ttsFailed: (err: string) => string;
   lowConfidenceWarning: (score: string) => string;
-  refiningTranslation: string;
   numeralUncertainWarning: string;
   nameUncertainWarning: string;
   flagButton: string;
@@ -777,7 +723,6 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     translationFailed: err => `Translation failed: ${err}`,
     ttsFailed: err => `TTS failed: ${err}`,
     lowConfidenceWarning: score => `This translation scored low-confidence (${score}) - please double check it.`,
-    refiningTranslation: 'Refining the translation...',
     numeralUncertainWarning: 'A number in your speech may have been misheard - please double check it.',
     nameUncertainWarning: 'A name in this translation may be missing - please double check it.',
     flagButton: 'Report this translation',
@@ -887,7 +832,6 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     translationFailed: err => `ਅਨੁਵਾਦ ਅਸਫਲ: ${err}`,
     ttsFailed: err => `TTS ਅਸਫਲ: ${err}`,
     lowConfidenceWarning: score => `ਇਸ ਅਨੁਵਾਦ ਦਾ ਭਰੋਸਾ ਘੱਟ ਹੈ (${score}) - ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਜਾਂਚ ਕਰੋ।`,
-    refiningTranslation: 'ਅਨੁਵਾਦ ਨੂੰ ਸੁਧਾਰਿਆ ਜਾ ਰਿਹਾ ਹੈ...',
     numeralUncertainWarning: 'ਤੁਹਾਡੀ ਬੋਲੀ ਵਿੱਚ ਕੋਈ ਨੰਬਰ ਗਲਤ ਸੁਣਿਆ ਹੋ ਸਕਦਾ ਹੈ - ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਜਾਂਚ ਕਰੋ।',
     nameUncertainWarning: 'ਇਸ ਅਨੁਵਾਦ ਵਿੱਚ ਕੋਈ ਨਾਮ ਗੁੰਮ ਹੋ ਸਕਦਾ ਹੈ - ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਜਾਂਚ ਕਰੋ।',
     flagButton: 'ਇਸ ਅਨੁਵਾਦ ਦੀ ਰਿਪੋਰਟ ਕਰੋ',
@@ -1369,12 +1313,12 @@ const TranslationAppMobile = (): JSX.Element => {
             ? 'en'
             : 'auto';
 
-      const {transcript, numeralUncertain} = await transcribeLocalAI(audioBase64, languageHint);
+      const {transcript, language, numeralUncertain} = await transcribeLocalAI(audioBase64, languageHint);
       setIsProcessingSpeech(false);
 
       if (transcript.trim()) {
         setInputText(transcript);
-        translateAndSpeak(transcript, numeralUncertain);
+        translateAndSpeak(transcript, numeralUncertain, language === 'pa' || language === 'en' ? language : undefined);
       } else {
         setStatus(T.speechError('no speech recognized'));
       }
@@ -1635,7 +1579,11 @@ const TranslationAppMobile = (): JSX.Element => {
     }
   };
 
-  const translateAndSpeak = async (text: string, numeralUncertain: boolean = false) => {
+  const translateAndSpeak = async (
+    text: string,
+    numeralUncertain: boolean = false,
+    knownLanguage?: string,
+  ) => {
     translationRequestIdRef.current += 1;
     const requestId = translationRequestIdRef.current;
     setIsLoading(true);
@@ -1647,7 +1595,8 @@ const TranslationAppMobile = (): JSX.Element => {
       // into the other language automatically, entirely via the local AI
       // backend (IndicTrans2). No Google Translate fallback - the backend
       // must be running and reachable for this to work.
-      let sourceLang = await detectLanguageLocalAI(text, () => setStatus(T.wakingUp));
+      // Speech recognition already identified the language - skip the extra round trip.
+      let sourceLang = knownLanguage ?? (await detectLanguageLocalAI(text, () => setStatus(T.wakingUp)));
       // Normalize to just 'en'/'pa' - the detector can return other
       // language codes (e.g. 'hi') which this app only handles as English.
       sourceLang = sourceLang === 'pa' ? 'pa' : 'en';
@@ -1658,29 +1607,19 @@ const TranslationAppMobile = (): JSX.Element => {
 
       setStatus(T.translating(LANGUAGE_NAMES[sourceLang], LANGUAGE_NAMES[targetLang]));
 
-      // Fast single-pass translation (verify=false) - the slower checks
-      // run in the /confidence call below instead (see
-      // fetchRefinedTranslation).
-      const {translation: fastTranslation, nameUncertain} = await translateLocalAI(
+      // verify=true runs translation, the accuracy check and the Google
+      // comparison in one request, so only the final translation is shown.
+      const {translation: translated, confidence, nameUncertain} = await translateLocalAI(
         text,
         sourceLang,
         targetLang,
-        false,
+        true,
         speakerGender,
       );
-
-      // Wait for the refine step (ensemble retry / Google fallback / Gemma
-      // grammar correction) BEFORE showing or speaking anything, so only
-      // the final translation ever appears (user request 2026-11-27 - see
-      // fetchRefinedTranslation). Falls back to the fast translation if
-      // the refine call fails or times out.
-      setStatus(T.refiningTranslation);
-      const refined = await fetchRefinedTranslation(text, sourceLang, targetLang, fastTranslation, speakerGender);
       if (translationRequestIdRef.current !== requestId) {
-        // A newer translation started while this one was being refined.
+        // A newer translation started while this one was in flight.
         return;
       }
-      const translated = refined.retried && refined.translation ? refined.translation : fastTranslation;
 
       setTranslatedText(translated);
       setStatus(T.speaking(LANGUAGE_NAMES[targetLang]));
@@ -1698,9 +1637,9 @@ const TranslationAppMobile = (): JSX.Element => {
         setStatus(T.numeralUncertainWarning);
       } else if (nameUncertain) {
         setStatus(T.nameUncertainWarning);
-      } else if (refined.confidence !== null && refined.confidence < 0.5) {
-        console.log(`Low-confidence translation (score: ${refined.confidence}):`, text, '->', translated);
-        setStatus(T.lowConfidenceWarning(String(refined.confidence)));
+      } else if (confidence !== null && confidence < 0.5) {
+        console.log(`Low-confidence translation (score: ${confidence}):`, text, '->', translated);
+        setStatus(T.lowConfidenceWarning(String(confidence)));
       }
 
     } catch (error) {
