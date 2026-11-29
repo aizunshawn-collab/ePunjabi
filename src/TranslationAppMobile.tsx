@@ -364,6 +364,50 @@ const translateLocalAI = async (
   };
 };
 
+// Splits text into pieces that are translated and spoken one after another:
+// the first sentence alone (so audio starts as soon as possible), then pairs
+// of sentences. Sentences under 4 words (e.g. "Hello.", "Dr.") are merged into
+// the next one so abbreviations don't cut a sentence in half.
+const splitForSpeech = (text: string): string[] => {
+  const boundary = /[.!?।]+["')\]]*\s+/g;
+  const sentences: string[] = [];
+  let start = 0;
+  let match: RegExpExecArray | null;
+  while ((match = boundary.exec(text)) !== null) {
+    const end = match.index + match[0].length;
+    sentences.push(text.slice(start, end).trim());
+    start = end;
+  }
+  if (text.slice(start).trim()) {
+    sentences.push(text.slice(start).trim());
+  }
+
+  const merged: string[] = [];
+  let carry = '';
+  for (const sentence of sentences) {
+    const combined = carry ? `${carry} ${sentence}` : sentence;
+    if (combined.split(/\s+/).length < 4) {
+      carry = combined;
+    } else {
+      merged.push(combined);
+      carry = '';
+    }
+  }
+  if (carry) {
+    if (merged.length) {
+      merged[merged.length - 1] += ` ${carry}`;
+    } else {
+      merged.push(carry);
+    }
+  }
+
+  const pieces = merged.slice(0, 1);
+  for (let i = 1; i < merged.length; i += 2) {
+    pieces.push(merged.slice(i, i + 2).join(' '));
+  }
+  return pieces.length ? pieces : [text];
+};
+
 type LocalTranscriptionResult = {
   transcript: string;
   language: string;
@@ -1608,24 +1652,42 @@ const TranslationAppMobile = (): JSX.Element => {
       setStatus(T.translating(LANGUAGE_NAMES[sourceLang], LANGUAGE_NAMES[targetLang]));
 
       // verify=true runs translation, the accuracy check and the Google
-      // comparison in one request, so only the final translation is shown.
-      const {translation: translated, confidence, nameUncertain} = await translateLocalAI(
-        text,
-        sourceLang,
-        targetLang,
-        true,
-        speakerGender,
-      );
-      if (translationRequestIdRef.current !== requestId) {
-        // A newer translation started while this one was in flight.
-        return;
+      // comparison in one request, so only final translations are shown.
+      // Pieces are requested one at a time (they'd compete for the same
+      // server CPU otherwise), and each next one is translated while the
+      // previous one is being spoken.
+      const pieces = splitForSpeech(text);
+      const pending: Promise<LocalTranslationResult>[] = [];
+      let previous: Promise<unknown> = Promise.resolve();
+      for (const piece of pieces) {
+        const request = previous.then(() =>
+          translationRequestIdRef.current === requestId
+            ? translateLocalAI(piece, sourceLang, targetLang, true, speakerGender)
+            : Promise.reject(new Error('superseded')),
+        );
+        pending.push(request);
+        previous = request.catch(() => undefined);
       }
 
-      setTranslatedText(translated);
-      setStatus(T.speaking(LANGUAGE_NAMES[targetLang]));
-
-      // Speak using on-device TTS in the correct target language
-      await speakTranslation(translated, targetLang);
+      const translatedPieces: string[] = [];
+      let nameUncertain = false;
+      let confidence: number | null = null;
+      for (const request of pending) {
+        const result = await request;
+        if (translationRequestIdRef.current !== requestId) {
+          // A newer translation started while this one was in flight.
+          return;
+        }
+        translatedPieces.push(result.translation);
+        nameUncertain = nameUncertain || result.nameUncertain;
+        if (result.confidence !== null) {
+          confidence = confidence === null ? result.confidence : Math.min(confidence, result.confidence);
+        }
+        setTranslatedText(translatedPieces.join(' '));
+        setStatus(T.speaking(LANGUAGE_NAMES[targetLang]));
+        await speakTranslation(result.translation, targetLang);
+      }
+      const translated = translatedPieces.join(' ');
 
       // A flagged numeral takes priority - it's a more specific, more
       // reliable signal (see punjabi_numerals.py's detect_unreliable_numeral)
@@ -1643,6 +1705,9 @@ const TranslationAppMobile = (): JSX.Element => {
       }
 
     } catch (error) {
+      if (translationRequestIdRef.current !== requestId) {
+        return;
+      }
       console.error('Translation error:', error);
       setStatus(T.translationFailed(String(error)));
       Alert.alert(T.translationErrorTitle, T.translationErrorMessage);
