@@ -3,7 +3,7 @@
 // virtual-fs.ts) under the same fake path the app already uses, so the
 // RNFS.readFile() shim can hand it to the backend afterwards exactly like
 // the real app does with an actual file on disk.
-import {fileToBase64, putBlob} from './virtual-fs';
+import {putBlob} from './virtual-fs';
 
 export default class AudioRecorderPlayerWeb {
   private mediaRecorder: MediaRecorder | null = null;
@@ -60,14 +60,6 @@ export default class AudioRecorderPlayerWeb {
     // Firefox handle both forms fine, so this is safe everywhere.
     this.mediaRecorder.start(250);
     return path;
-  }
-
-  // Web-only: everything recorded so far as one playable file (the first chunk carries the header).
-  async getRecordingSoFarBase64(): Promise<string | null> {
-    if (!this.mediaRecorder || this.mediaRecorder.state !== 'recording' || !this.chunks.length) {
-      return null;
-    }
-    return fileToBase64(new Blob(this.chunks, {type: this.mediaRecorder.mimeType || 'audio/webm'}));
   }
 
   async stopRecorder(): Promise<string> {
