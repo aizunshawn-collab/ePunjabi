@@ -43,7 +43,9 @@ export default class AudioRecorderPlayerWeb {
     // throwing.
     const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'];
     const mimeType = preferredTypes.find(type => MediaRecorder.isTypeSupported(type));
-    this.mediaRecorder = mimeType ? new MediaRecorder(this.stream, {mimeType}) : new MediaRecorder(this.stream);
+    // Browser defaults (~230 kbps) made a 30s clip ~860 KB, ~2s of upload; 48 kbps is ample for speech.
+    const options: MediaRecorderOptions = {audioBitsPerSecond: 48000, ...(mimeType ? {mimeType} : {})};
+    this.mediaRecorder = new MediaRecorder(this.stream, options);
     this.mediaRecorder.ondataavailable = event => {
       if (event.data.size > 0) {
         this.chunks.push(event.data);
