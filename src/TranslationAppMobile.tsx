@@ -420,13 +420,19 @@ type LocalTranscriptionResult = {
 const transcribeLocalAI = async (
   audioBase64: string,
   language: 'auto' | 'en' | 'pa',
+  streamSession: string | null = null,
 ): Promise<LocalTranscriptionResult> => {
+  // With a stream session, most of the audio was already transcribed while recording.
   const response = await fetchWithTimeout(
-    `${getBackendUrl()}/speech-to-text`,
+    `${getBackendUrl()}/${streamSession ? 'speech-to-text-stream' : 'speech-to-text'}`,
     {
       method: 'POST',
       headers: backendHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({audio: audioBase64, language}),
+      body: JSON.stringify(
+        streamSession
+          ? {audio: audioBase64, language, session: streamSession, final: true}
+          : {audio: audioBase64, language},
+      ),
     },
     AI_BACKEND_SPEECH_TIMEOUT_MS,
   );
@@ -444,6 +450,34 @@ const transcribeLocalAI = async (
     language: data.language,
     numeralUncertain: data.numeral_uncertain === true,
   };
+};
+
+const STREAM_PARTIAL_INTERVAL_MS = 4000;
+
+// Only the web recorder shim can read audio mid-recording; returns null elsewhere.
+const getRecordingSoFarBase64 = (): Promise<string | null> | null => {
+  const recorder = audioRecorderPlayer as unknown as {getRecordingSoFarBase64?: () => Promise<string | null>};
+  return recorder.getRecordingSoFarBase64 ? recorder.getRecordingSoFarBase64() : null;
+};
+
+const sendPartialAudio = async (session: string, language: 'auto' | 'en' | 'pa'): Promise<void> => {
+  try {
+    const audio = await getRecordingSoFarBase64();
+    if (!audio) {
+      return;
+    }
+    await fetchWithTimeout(
+      `${getBackendUrl()}/speech-to-text-stream`,
+      {
+        method: 'POST',
+        headers: backendHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({audio, language, session, final: false}),
+      },
+      AI_BACKEND_SPEECH_TIMEOUT_MS,
+    );
+  } catch {
+    // Best effort - the final call transcribes whatever is still missing.
+  }
 };
 
 type LocalOcrResult = {
@@ -1291,6 +1325,44 @@ const TranslationAppMobile = (): JSX.Element => {
   // Which engine is handling the recording currently in progress - decided
   // fresh each time recording starts (see startVoiceRecognition).
   const recordingModeRef = useRef<'backend' | 'ondevice'>('ondevice');
+  const streamSessionRef = useRef<string | null>(null);
+  const streamTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // In Auto mode, send a genuine 'auto' - the backend runs its own
+  // decode-free language-ID pass before transcribing, which is far more
+  // reliable than reusing whichever language happened to be detected
+  // last time (that stale guess could easily be wrong for the CURRENT
+  // recording, forcing it through the wrong language-specific model).
+  const getLanguageHint = (): 'auto' | 'en' | 'pa' =>
+    sttLanguageMode === 'pa-IN' ? 'pa' : sttLanguageMode === 'en-US' ? 'en' : 'auto';
+
+  const stopStreaming = () => {
+    if (streamTimerRef.current) {
+      clearInterval(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
+  };
+
+  const startStreaming = () => {
+    stopStreaming();
+    streamSessionRef.current = null;
+    if (!getRecordingSoFarBase64()) {
+      return;
+    }
+    const session = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const language = getLanguageHint();
+    let inFlight = false;
+    streamSessionRef.current = session;
+    streamTimerRef.current = setInterval(() => {
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
+      sendPartialAudio(session, language).finally(() => {
+        inFlight = false;
+      });
+    }, STREAM_PARTIAL_INTERVAL_MS);
+  };
 
   // Primary path: record raw audio and transcribe it via the local AI
   // backend's Whisper model, which is meaningfully more accurate for Punjabi
@@ -1320,6 +1392,7 @@ const TranslationAppMobile = (): JSX.Element => {
       // immediately after tapping the mic button. Only cue the user once
       // the recorder has actually started.
       await audioRecorderPlayer.startRecorder(VOICE_RECORDING_PATH);
+      startStreaming();
       setIsListening(true);
       setStatus(T.listening);
     } catch (error) {
@@ -1338,6 +1411,9 @@ const TranslationAppMobile = (): JSX.Element => {
     }
 
     try {
+      stopStreaming();
+      const streamSession = streamSessionRef.current;
+      streamSessionRef.current = null;
       await audioRecorderPlayer.stopRecorder();
       setIsListening(false);
       setIsProcessingSpeech(true);
@@ -1345,19 +1421,11 @@ const TranslationAppMobile = (): JSX.Element => {
 
       const audioBase64 = await RNFS.readFile(VOICE_RECORDING_PATH, 'base64');
 
-      // In Auto mode, send a genuine 'auto' - the backend runs its own
-      // decode-free language-ID pass before transcribing, which is far more
-      // reliable than reusing whichever language happened to be detected
-      // last time (that stale guess could easily be wrong for the CURRENT
-      // recording, forcing it through the wrong language-specific model).
-      const languageHint: 'auto' | 'en' | 'pa' =
-        sttLanguageMode === 'pa-IN'
-          ? 'pa'
-          : sttLanguageMode === 'en-US'
-            ? 'en'
-            : 'auto';
-
-      const {transcript, language, numeralUncertain} = await transcribeLocalAI(audioBase64, languageHint);
+      const {transcript, language, numeralUncertain} = await transcribeLocalAI(
+        audioBase64,
+        getLanguageHint(),
+        streamSession,
+      );
       setIsProcessingSpeech(false);
 
       if (transcript.trim()) {
