@@ -40,6 +40,9 @@ class TtsWeb {
   private pitch = 1;
   private rate = 1;
   private listeners: Record<string, Array<() => void>> = {};
+  // Bumped by stop() so a clip still being fetched/loaded never starts playing afterwards.
+  private generation = 0;
+  private cancelPlayback: (() => void) | null = null;
 
   // Call synchronously from inside a real tap/click handler (before any
   // `await`), as early as possible - e.g. the Translate/mic buttons - so the
@@ -139,6 +142,7 @@ class TtsWeb {
   // rest of the app uses (see TranslationAppMobile.tsx's BACKEND_URL/API_KEY
   // storage keys) directly from localStorage to avoid a circular import.
   private async speakViaBackend(text: string, language: 'en' | 'pa'): Promise<boolean> {
+    const generation = this.generation;
     try {
       const backendUrl =
         (typeof localStorage !== 'undefined' && localStorage.getItem('ai_backend_url')) ||
@@ -160,23 +164,35 @@ class TtsWeb {
       if (typeof data.audioContent !== 'string') {
         return false;
       }
+      if (generation !== this.generation) {
+        return true;
+      }
       // Reuse the one shared/primed element rather than `new Audio(...)` -
       // see the comment on sharedAudioElement above for why.
       const audio = getSharedAudioElement();
       audio.src = `data:audio/mp3;base64,${data.audioContent}`;
       this.emit('tts-start');
       await new Promise<void>(resolve => {
+        const done = () => {
+          this.cancelPlayback = null;
+          resolve();
+        };
+        this.cancelPlayback = () => {
+          audio.pause();
+          this.emit('tts-cancel');
+          done();
+        };
         audio.onended = () => {
           this.emit('tts-finish');
-          resolve();
+          done();
         };
         audio.onerror = () => {
           this.emit('tts-cancel');
-          resolve();
+          done();
         };
         audio.play().catch(() => {
           this.emit('tts-cancel');
-          resolve();
+          done();
         });
       });
       return true;
@@ -185,17 +201,27 @@ class TtsWeb {
     }
   }
 
+  async stop(): Promise<void> {
+    this.generation += 1;
+    this.cancelPlayback?.();
+    window.speechSynthesis?.cancel();
+  }
+
   async speak(text: string): Promise<void> {
     if (!window.speechSynthesis) {
       return;
     }
+    const generation = this.generation;
     const voices = await this.loadedVoices();
+    if (generation !== this.generation) {
+      return;
+    }
     const match =
       voices.find(v => v.lang.toLowerCase() === this.language.toLowerCase()) ??
       voices.find(v => v.lang.toLowerCase().startsWith(this.language.slice(0, 2).toLowerCase()));
     if (!match && this.language.toLowerCase().startsWith('pa')) {
       const played = await this.speakViaBackend(text, 'pa');
-      if (played) {
+      if (played || generation !== this.generation) {
         return;
       }
       // Fall through to speechSynthesis anyway (no voice will match, but at

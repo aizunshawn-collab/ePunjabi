@@ -209,22 +209,37 @@ const primeWebAudio = () => {
   (Tts as unknown as {prime?: () => void}).prime?.();
 };
 
+// Bumped by stopAllSpeech() so a clip that is still being fetched never starts playing.
+let speechGeneration = 0;
+let stopActivePlayback: (() => void) | null = null;
+
 // Plays a local audio file to completion via the same recorder/player
 // instance used for voice input, resolving once playback finishes.
 const playAudioFile = (path: string): Promise<void> => {
   return new Promise(resolve => {
-    audioRecorderPlayer.addPlayBackListener(e => {
-      if (e.currentPosition >= e.duration) {
-        audioRecorderPlayer.removePlayBackListener();
-        audioRecorderPlayer.stopPlayer().catch(() => {});
-        resolve();
-      }
-    });
-    audioRecorderPlayer.startPlayer(path).catch(() => {
+    const done = () => {
+      stopActivePlayback = null;
       audioRecorderPlayer.removePlayBackListener();
       resolve();
+    };
+    stopActivePlayback = () => {
+      audioRecorderPlayer.stopPlayer().catch(() => {});
+      done();
+    };
+    audioRecorderPlayer.addPlayBackListener(e => {
+      if (e.currentPosition >= e.duration) {
+        audioRecorderPlayer.stopPlayer().catch(() => {});
+        done();
+      }
     });
+    audioRecorderPlayer.startPlayer(path).catch(done);
   });
+};
+
+const stopAllSpeech = () => {
+  speechGeneration += 1;
+  stopActivePlayback?.();
+  Promise.resolve(Tts.stop()).catch(() => {});
 };
 
 // Native Android/iOS TTS engines ship whatever Punjabi voice (if any) the
@@ -235,6 +250,7 @@ const playAudioFile = (path: string): Promise<void> => {
 // so Punjabi speech output is identical across every platform. Returns
 // false (never throws) so the caller can fall back to the native engine.
 const speakPunjabiViaBackend = async (text: string): Promise<boolean> => {
+  const generation = speechGeneration;
   try {
     const response = await fetchWithTimeout(
       `${getBackendUrl()}/tts`,
@@ -253,6 +269,9 @@ const speakPunjabiViaBackend = async (text: string): Promise<boolean> => {
       return false;
     }
     await RNFS.writeFile(TTS_OUTPUT_PATH, data.audioContent, 'base64');
+    if (generation !== speechGeneration) {
+      return true;
+    }
     await playAudioFile(TTS_OUTPUT_PATH);
     return true;
   } catch {
@@ -606,6 +625,9 @@ interface UiStrings {
   modeSwitchAuto: string;
   modeSwitchPunjabi: string;
   autoSlowerNote: string;
+  replayButton: string;
+  muteButton: string;
+  unmuteButton: string;
   speakNowEnglishOnly: string;
   speakNowPunjabiOnly: string;
   speakOnlyEnglish: string;
@@ -718,6 +740,9 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     modeSwitchAuto: 'Auto',
     modeSwitchPunjabi: 'Punjabi',
     autoSlowerNote: 'Auto-detect adds a second or two. Pick a language for faster translations.',
+    replayButton: 'Replay',
+    muteButton: 'Mute',
+    unmuteButton: 'Unmute',
     speakNowEnglishOnly: 'Speak now in English...',
     speakNowPunjabiOnly: 'Speak now in Punjabi...',
     speakOnlyEnglish: 'Speak only in English',
@@ -831,6 +856,9 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     modeSwitchAuto: 'ਆਟੋ',
     modeSwitchPunjabi: 'ਪੰਜਾਬੀ',
     autoSlowerNote: 'ਆਟੋ ਪਛਾਣ ਨਾਲ ਇੱਕ-ਦੋ ਸਕਿੰਟ ਵੱਧ ਲੱਗਦੇ ਹਨ। ਤੇਜ਼ ਅਨੁਵਾਦ ਲਈ ਭਾਸ਼ਾ ਚੁਣੋ।',
+    replayButton: 'ਦੁਬਾਰਾ ਸੁਣੋ',
+    muteButton: 'ਆਵਾਜ਼ ਬੰਦ',
+    unmuteButton: 'ਆਵਾਜ਼ ਚਾਲੂ',
     speakNowEnglishOnly: 'ਹੁਣ ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਬੋਲੋ...',
     speakNowPunjabiOnly: 'ਹੁਣ ਸਿਰਫ਼ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲੋ...',
     speakOnlyEnglish: 'ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਬੋਲੋ',
@@ -1036,6 +1064,9 @@ const TranslationAppMobile = (): JSX.Element => {
   // after the user has moved on to a new translation) confirm it's still
   // the latest request before overwriting `status` with its warning.
   const translationRequestIdRef = useRef(0);
+  const [isMuted, setIsMuted] = useState(false);
+  // Read inside the async speak loop, which would otherwise see a stale isMuted.
+  const mutedRef = useRef(false);
 
   const theme = isDarkMode ? darkTheme : lightTheme;
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -1421,6 +1452,9 @@ const TranslationAppMobile = (): JSX.Element => {
   };
 
   const resetToButtons = () => {
+    // Cancels any pieces still being translated/spoken, then cuts off current speech.
+    translationRequestIdRef.current += 1;
+    stopAllSpeech();
     setInputText('');
     setTranslatedText('');
     setTypedText('');
@@ -1712,8 +1746,15 @@ const TranslationAppMobile = (): JSX.Element => {
           confidence = confidence === null ? result.confidence : Math.min(confidence, result.confidence);
         }
         setTranslatedText(translatedPieces.join(' '));
-        setStatus(T.speaking(LANGUAGE_NAMES[targetLang]));
-        await speakTranslation(result.translation, targetLang);
+        if (mutedRef.current) {
+          setStatus(T.translationCompleteMsg(LANGUAGE_NAMES[targetLang]));
+        } else {
+          setStatus(T.speaking(LANGUAGE_NAMES[targetLang]));
+          await speakTranslation(result.translation, targetLang);
+        }
+        if (translationRequestIdRef.current !== requestId) {
+          return;
+        }
       }
       const translated = translatedPieces.join(' ');
 
@@ -1744,7 +1785,24 @@ const TranslationAppMobile = (): JSX.Element => {
     }
   };
 
+  const toggleMute = () => {
+    const muted = !mutedRef.current;
+    mutedRef.current = muted;
+    setIsMuted(muted);
+    if (muted) {
+      stopAllSpeech();
+    }
+  };
+
+  // Plays the whole translation again (even when muted - the user asked for it).
+  const replayTranslation = () => {
+    stopAllSpeech();
+    primeWebAudio();
+    speakTranslation(translatedText, outputLanguageRef.current);
+  };
+
   const speakTranslation = async (text: string, languageCode: string) => {
+    const generation = speechGeneration;
     // Punjabi: use the same backend Google Cloud TTS model as the web build,
     // instead of whatever (if any) Punjabi voice the native OS has installed
     // - keeps speech output identical across platforms. Falls back to the
@@ -1767,6 +1825,9 @@ const TranslationAppMobile = (): JSX.Element => {
       // this emulator, so use the engine's natural defaults for now.
       await Tts.setDefaultPitch(1.0);
       await Tts.setDefaultRate(1.0, true);
+      if (generation !== speechGeneration) {
+        return;
+      }
       console.log('TTS_SPEAK_DEBUG', ttsLocale, text);
       const result = await Tts.speak(text);
       console.log('TTS_SPEAK_RESULT', JSON.stringify(result));
@@ -1852,40 +1913,40 @@ const TranslationAppMobile = (): JSX.Element => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {activeScreen === 'home' && (
           <>
+            {!translatedText && inputMode === 'voice' && (
+              <View style={styles.modeSwitchArea}>
+                <View style={styles.modeSwitch}>
+                  {(
+                    [
+                      ['en-US', T.modeSwitchEnglish],
+                      ['auto', T.modeSwitchAuto],
+                      ['pa-IN', T.modeSwitchPunjabi],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <TouchableOpacity
+                      key={mode}
+                      style={[styles.modeSwitchOption, sttLanguageMode === mode && styles.modeSwitchOptionSelected]}
+                      onPress={() => setSttLanguageMode(mode)}
+                      disabled={isListening || isProcessingSpeech}
+                      accessibilityRole="button"
+                      accessibilityState={{selected: sttLanguageMode === mode}}>
+                      <Text
+                        style={[styles.modeSwitchText, sttLanguageMode === mode && styles.modeSwitchTextSelected]}>
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {/* Web transcribes live with built-in detection, so Auto costs nothing there. */}
+                {sttLanguageMode === 'auto' && Platform.OS !== 'web' && (
+                  <Text style={styles.modeSwitchNote}>{T.autoSlowerNote}</Text>
+                )}
+              </View>
+            )}
             {!translatedText && (
-              <View style={styles.voiceSection}>
+              <View style={[styles.voiceSection, inputMode === 'voice' && styles.voiceSectionBelowSwitch]}>
                 {inputMode === 'voice' ? (
                   <>
-                    <View style={styles.modeSwitch}>
-                      {(
-                        [
-                          ['en-US', T.modeSwitchEnglish],
-                          ['auto', T.modeSwitchAuto],
-                          ['pa-IN', T.modeSwitchPunjabi],
-                        ] as const
-                      ).map(([mode, label]) => (
-                        <TouchableOpacity
-                          key={mode}
-                          style={[styles.modeSwitchOption, sttLanguageMode === mode && styles.modeSwitchOptionSelected]}
-                          onPress={() => setSttLanguageMode(mode)}
-                          disabled={isListening || isProcessingSpeech}
-                          accessibilityRole="button"
-                          accessibilityState={{selected: sttLanguageMode === mode}}>
-                          <Text
-                            style={[
-                              styles.modeSwitchText,
-                              sttLanguageMode === mode && styles.modeSwitchTextSelected,
-                            ]}>
-                            {label}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                    {/* Web transcribes live with built-in detection, so Auto costs nothing there. */}
-                    {sttLanguageMode === 'auto' && Platform.OS !== 'web' && (
-                      <Text style={styles.modeSwitchNote}>{T.autoSlowerNote}</Text>
-                    )}
-
                     <View style={styles.voiceIconRing}>
                       <TouchableOpacity
                         style={[styles.voiceIconButton, isListening && styles.voiceIconButtonActive]}
@@ -2055,6 +2116,24 @@ const TranslationAppMobile = (): JSX.Element => {
                       <Text style={styles.textBoxTitle}>
                         {LANGUAGE_NAMES[outputLanguage]} {T.translationLabel}
                       </Text>
+                      <View style={styles.flexSpacer} />
+                      <TouchableOpacity
+                        style={[styles.audioControl, isLoading && styles.audioControlDisabled]}
+                        onPress={replayTranslation}
+                        disabled={isLoading}
+                        accessibilityLabel={T.replayButton}>
+                        <Icon name="replay" size={16} color={theme.accent} />
+                        <Text style={styles.audioControlText}>{T.replayButton}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.audioControl, isMuted && styles.audioControlActive]}
+                        onPress={toggleMute}
+                        accessibilityLabel={isMuted ? T.unmuteButton : T.muteButton}>
+                        <Icon name={isMuted ? 'volume-off' : 'volume-up'} size={16} color={isMuted ? theme.danger : theme.accent} />
+                        <Text style={[styles.audioControlText, isMuted && styles.audioControlTextActive]}>
+                          {isMuted ? T.unmuteButton : T.muteButton}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                     <Text style={[styles.textContent, styles.punjabiText]}>{translatedText}</Text>
                   </View>
@@ -2072,6 +2151,7 @@ const TranslationAppMobile = (): JSX.Element => {
                 </TouchableOpacity>
               </>
             )}
+            {!translatedText && inputMode === 'voice' && <View style={styles.flexSpacer} />}
           </>
         )}
 
@@ -2397,6 +2477,44 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     marginVertical: 20,
   },
+  voiceSectionBelowSwitch: {
+    marginTop: 0,
+  },
+  // Fills the space between the header line and the mic (offsetting the scroll padding), centering the switch in it.
+  modeSwitchArea: {
+    flex: 1,
+    minHeight: 64,
+    marginTop: -16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  flexSpacer: {
+    flex: 1,
+  },
+  audioControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 14,
+    backgroundColor: theme.accentSoft,
+    marginLeft: 6,
+  },
+  audioControlDisabled: {
+    opacity: 0.5,
+  },
+  audioControlActive: {
+    backgroundColor: theme.dangerSoft,
+  },
+  audioControlText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.accent,
+    marginLeft: 4,
+  },
+  audioControlTextActive: {
+    color: theme.danger,
+  },
   iconInline: {
     marginRight: 8,
   },
@@ -2461,7 +2579,6 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     borderWidth: 1.5,
     borderColor: theme.border,
     padding: 3,
-    marginBottom: 18,
   },
   modeSwitchOption: {
     paddingVertical: 7,
@@ -2480,8 +2597,7 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     color: '#ffffff',
   },
   modeSwitchNote: {
-    marginTop: -10,
-    marginBottom: 14,
+    marginTop: 8,
     fontSize: 11,
     color: theme.warning,
     textAlign: 'center',
