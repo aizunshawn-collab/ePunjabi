@@ -446,6 +446,16 @@ const transcribeLocalAI = async (
   };
 };
 
+// Only the web recorder shim streams the microphone live (to /stt-stream).
+type LiveCapableRecorder = {
+  startLiveTranscription?: (url: string) => Promise<void>;
+  finishLiveTranscription?: (
+    timeoutMs: number,
+  ) => Promise<{transcript?: string; language?: string} | null>;
+};
+const liveRecorder = audioRecorderPlayer as unknown as LiveCapableRecorder;
+const LIVE_TRANSCRIPT_TIMEOUT_MS = 6000;
+
 type LocalOcrResult = {
   text: string;
   language: string;
@@ -1328,6 +1338,11 @@ const TranslationAppMobile = (): JSX.Element => {
       // immediately after tapping the mic button. Only cue the user once
       // the recorder has actually started.
       await audioRecorderPlayer.startRecorder(VOICE_RECORDING_PATH);
+      liveRecorder
+        .startLiveTranscription?.(
+          `${getBackendUrl().replace(/^http/, 'ws')}/stt-stream?language=${getLanguageHint()}`,
+        )
+        .catch(() => {});
       setIsListening(true);
       setStatus(T.listening);
     } catch (error) {
@@ -1346,14 +1361,20 @@ const TranslationAppMobile = (): JSX.Element => {
     }
 
     try {
+      const liveResult = liveRecorder.finishLiveTranscription
+        ? liveRecorder.finishLiveTranscription(LIVE_TRANSCRIPT_TIMEOUT_MS)
+        : Promise.resolve(null);
       await audioRecorderPlayer.stopRecorder();
       setIsListening(false);
       setIsProcessingSpeech(true);
       setStatus(T.processingSpeech);
 
-      const audioBase64 = await RNFS.readFile(VOICE_RECORDING_PATH, 'base64');
-
-      const {transcript, language, numeralUncertain} = await transcribeLocalAI(audioBase64, getLanguageHint());
+      // Sarvam already transcribed the speech while it was recorded; upload only if that failed.
+      const live = await liveResult;
+      const {transcript, language, numeralUncertain} =
+        live && typeof live.transcript === 'string' && live.transcript.trim()
+          ? {transcript: live.transcript, language: live.language ?? '', numeralUncertain: false}
+          : await transcribeLocalAI(await RNFS.readFile(VOICE_RECORDING_PATH, 'base64'), getLanguageHint());
       setIsProcessingSpeech(false);
 
       if (transcript.trim()) {
@@ -1647,18 +1668,17 @@ const TranslationAppMobile = (): JSX.Element => {
 
       setStatus(T.translating(LANGUAGE_NAMES[sourceLang], LANGUAGE_NAMES[targetLang]));
 
-      // verify=true runs translation, the accuracy check and the Google
-      // comparison in one request, so only final translations are shown.
       // Pieces are requested one at a time (they'd compete for the same
       // server CPU otherwise), and each next one is translated while the
-      // previous one is being spoken.
+      // previous one is being spoken. No accuracy check / Google comparison
+      // (removed 2026-11-29 for speed).
       const pieces = splitForSpeech(text);
       const pending: Promise<LocalTranslationResult>[] = [];
       let previous: Promise<unknown> = Promise.resolve();
       for (const piece of pieces) {
         const request = previous.then(() =>
           translationRequestIdRef.current === requestId
-            ? translateLocalAI(piece, sourceLang, targetLang, true, speakerGender)
+            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender)
             : Promise.reject(new Error('superseded')),
         );
         pending.push(request);
