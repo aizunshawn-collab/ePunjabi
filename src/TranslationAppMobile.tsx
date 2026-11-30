@@ -641,6 +641,7 @@ interface UiStrings {
   typeInstead: string;
   speakInstead: string;
   back: string;
+  resetButton: string;
   detectedSuffix: string;
   translationLabel: string;
   listeningPunjabi: string;
@@ -756,6 +757,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     typeInstead: 'Type Instead',
     speakInstead: 'Speak Instead',
     back: 'Back',
+    resetButton: 'Reset',
     detectedSuffix: '(detected)',
     translationLabel: 'Translation',
     listeningPunjabi: 'Listening in Punjabi...',
@@ -872,6 +874,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     typeInstead: 'ਟਾਈਪ ਕਰੋ',
     speakInstead: 'ਬੋਲੋ',
     back: 'ਪਿੱਛੇ',
+    resetButton: 'ਨਵਾਂ ਅਨੁਵਾਦ',
     detectedSuffix: '(ਪਛਾਣਿਆ ਗਿਆ)',
     translationLabel: 'ਅਨੁਵਾਦ',
     listeningPunjabi: 'ਪੰਜਾਬੀ ਵਿੱਚ ਸੁਣ ਰਿਹਾ ਹੈ...',
@@ -1359,6 +1362,8 @@ const TranslationAppMobile = (): JSX.Element => {
   // if the backend isn't reachable, decided upfront via a quick health check
   // so we never end up having recorded audio we can't send anywhere.
   const startVoiceRecognition = async () => {
+    stopAllSpeech();
+    translationRequestIdRef.current += 1;
     primeWebAudio();
     setInputText('');
     setTranslatedText('');
@@ -1693,6 +1698,7 @@ const TranslationAppMobile = (): JSX.Element => {
   ) => {
     translationRequestIdRef.current += 1;
     const requestId = translationRequestIdRef.current;
+    stopAllSpeech();
     setIsLoading(true);
     setFeedbackState('idle');
     setStatus(T.detectingLanguage);
@@ -1913,7 +1919,7 @@ const TranslationAppMobile = (): JSX.Element => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {activeScreen === 'home' && (
           <>
-            {!translatedText && inputMode === 'voice' && (
+            {inputMode === 'voice' && (
               <View style={styles.modeSwitchArea}>
                 <View style={styles.modeSwitch}>
                   {(
@@ -1943,8 +1949,7 @@ const TranslationAppMobile = (): JSX.Element => {
                 )}
               </View>
             )}
-            {!translatedText && (
-              <View style={[styles.voiceSection, inputMode === 'voice' && styles.voiceSectionBelowSwitch]}>
+            <View style={[styles.voiceSection, inputMode === 'voice' && styles.voiceSectionBelowSwitch]}>
                 {inputMode === 'voice' ? (
                   <>
                     <View style={styles.voiceIconRing}>
@@ -2031,16 +2036,6 @@ const TranslationAppMobile = (): JSX.Element => {
                   </TouchableOpacity>
                 )}
               </View>
-            )}
-
-            {!!translatedText && (
-              <View style={styles.backButtonWrapper}>
-                <TouchableOpacity style={styles.backButton} onPress={resetToButtons}>
-                  <Icon name="arrow-back" size={16} color={theme.accent} style={styles.iconInline} />
-                  <Text style={styles.backButtonText}>{T.back}</Text>
-                </TouchableOpacity>
-              </View>
-            )}
 
             <View style={styles.statusCard}>
               <View
@@ -2099,6 +2094,13 @@ const TranslationAppMobile = (): JSX.Element => {
 
             {!!translatedText && (
               <>
+                <TouchableOpacity
+                  style={[styles.backButton, styles.resetButton]}
+                  onPress={resetToButtons}
+                  accessibilityLabel={T.resetButton}>
+                  <Icon name="refresh" size={16} color={theme.accent} style={styles.iconInline} />
+                  <Text style={styles.backButtonText}>{T.resetButton}</Text>
+                </TouchableOpacity>
                 <View style={styles.translationSection}>
                   <View style={styles.textBox}>
                     <View style={styles.textBoxTitleRow}>
@@ -2151,7 +2153,7 @@ const TranslationAppMobile = (): JSX.Element => {
                 </TouchableOpacity>
               </>
             )}
-            {!translatedText && inputMode === 'voice' && <View style={styles.flexSpacer} />}
+            {inputMode === 'voice' && <View style={styles.flexSpacer} />}
           </>
         )}
 
@@ -2620,7 +2622,7 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 16,
+    marginTop: 24,
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 20,
@@ -2632,11 +2634,6 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     fontSize: 13,
     color: theme.accent,
     fontWeight: '600',
-  },
-  backButtonWrapper: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   backButton: {
     flexDirection: 'row',
@@ -2652,6 +2649,9 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     fontSize: 16,
     color: theme.accent,
     fontWeight: '600',
+  },
+  resetButton: {
+    marginTop: 6,
   },
   flagButton: {
     flexDirection: 'row',
