@@ -602,6 +602,10 @@ interface UiStrings {
   inputting: string;
   speakNow: string;
   tapAndSpeak: string;
+  modeSwitchEnglish: string;
+  modeSwitchAuto: string;
+  modeSwitchPunjabi: string;
+  autoSlowerNote: string;
   speakNowEnglishOnly: string;
   speakNowPunjabiOnly: string;
   speakOnlyEnglish: string;
@@ -710,6 +714,10 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     inputting: 'Inputting...',
     speakNow: 'Speak now in English or Punjabi...',
     tapAndSpeak: 'SmartDetection: speak English or Punjabi',
+    modeSwitchEnglish: 'English',
+    modeSwitchAuto: 'Auto',
+    modeSwitchPunjabi: 'Punjabi',
+    autoSlowerNote: 'Auto-detect adds a second or two. Pick a language for faster translations.',
     speakNowEnglishOnly: 'Speak now in English...',
     speakNowPunjabiOnly: 'Speak now in Punjabi...',
     speakOnlyEnglish: 'Speak only in English',
@@ -819,6 +827,10 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     inputting: 'ਦਰਜ ਹੋ ਰਿਹਾ ਹੈ...',
     speakNow: 'ਹੁਣ ਅੰਗਰੇਜ਼ੀ ਜਾਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲੋ...',
     tapAndSpeak: 'ਸਮਾਰਟ ਪਛਾਣ: ਅੰਗਰੇਜ਼ੀ ਜਾਂ ਪੰਜਾਬੀ ਬੋਲੋ',
+    modeSwitchEnglish: 'ਅੰਗਰੇਜ਼ੀ',
+    modeSwitchAuto: 'ਆਟੋ',
+    modeSwitchPunjabi: 'ਪੰਜਾਬੀ',
+    autoSlowerNote: 'ਆਟੋ ਪਛਾਣ ਨਾਲ ਇੱਕ-ਦੋ ਸਕਿੰਟ ਵੱਧ ਲੱਗਦੇ ਹਨ। ਤੇਜ਼ ਅਨੁਵਾਦ ਲਈ ਭਾਸ਼ਾ ਚੁਣੋ।',
     speakNowEnglishOnly: 'ਹੁਣ ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਬੋਲੋ...',
     speakNowPunjabiOnly: 'ਹੁਣ ਸਿਰਫ਼ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲੋ...',
     speakOnlyEnglish: 'ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਬੋਲੋ',
@@ -1844,6 +1856,36 @@ const TranslationAppMobile = (): JSX.Element => {
               <View style={styles.voiceSection}>
                 {inputMode === 'voice' ? (
                   <>
+                    <View style={styles.modeSwitch}>
+                      {(
+                        [
+                          ['en-US', T.modeSwitchEnglish],
+                          ['auto', T.modeSwitchAuto],
+                          ['pa-IN', T.modeSwitchPunjabi],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <TouchableOpacity
+                          key={mode}
+                          style={[styles.modeSwitchOption, sttLanguageMode === mode && styles.modeSwitchOptionSelected]}
+                          onPress={() => setSttLanguageMode(mode)}
+                          disabled={isListening || isProcessingSpeech}
+                          accessibilityRole="button"
+                          accessibilityState={{selected: sttLanguageMode === mode}}>
+                          <Text
+                            style={[
+                              styles.modeSwitchText,
+                              sttLanguageMode === mode && styles.modeSwitchTextSelected,
+                            ]}>
+                            {label}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    {/* Web transcribes live with built-in detection, so Auto costs nothing there. */}
+                    {sttLanguageMode === 'auto' && Platform.OS !== 'web' && (
+                      <Text style={styles.modeSwitchNote}>{T.autoSlowerNote}</Text>
+                    )}
+
                     <View style={styles.voiceIconRing}>
                       <TouchableOpacity
                         style={[styles.voiceIconButton, isListening && styles.voiceIconButtonActive]}
@@ -2411,6 +2453,39 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     fontSize: 12,
     color: theme.textSecondary,
     textAlign: 'center',
+  },
+  modeSwitch: {
+    flexDirection: 'row',
+    backgroundColor: theme.surfaceAlt,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: theme.border,
+    padding: 3,
+    marginBottom: 18,
+  },
+  modeSwitchOption: {
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    borderRadius: 18,
+  },
+  modeSwitchOptionSelected: {
+    backgroundColor: theme.accent,
+  },
+  modeSwitchText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.textSecondary,
+  },
+  modeSwitchTextSelected: {
+    color: '#ffffff',
+  },
+  modeSwitchNote: {
+    marginTop: -10,
+    marginBottom: 14,
+    fontSize: 11,
+    color: theme.warning,
+    textAlign: 'center',
+    maxWidth: 280,
   },
   typedInput: {
     width: '100%',
