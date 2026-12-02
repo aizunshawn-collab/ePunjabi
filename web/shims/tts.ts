@@ -167,38 +167,43 @@ class TtsWeb {
       if (generation !== this.generation) {
         return true;
       }
-      // Reuse the one shared/primed element rather than `new Audio(...)` -
-      // see the comment on sharedAudioElement above for why.
-      const audio = getSharedAudioElement();
-      audio.src = `data:audio/mp3;base64,${data.audioContent}`;
-      this.emit('tts-start');
-      await new Promise<void>(resolve => {
-        const done = () => {
-          this.cancelPlayback = null;
-          resolve();
-        };
-        this.cancelPlayback = () => {
-          audio.pause();
-          this.emit('tts-cancel');
-          done();
-        };
-        audio.onended = () => {
-          this.emit('tts-finish');
-          done();
-        };
-        audio.onerror = () => {
-          this.emit('tts-cancel');
-          done();
-        };
-        audio.play().catch(() => {
-          this.emit('tts-cancel');
-          done();
-        });
-      });
+      await this.playBase64Audio(data.audioContent);
       return true;
     } catch {
       return false;
     }
+  }
+
+  // Web-only: plays mp3 audio the backend already returned (e.g. with /translate).
+  async playBase64Audio(audioContent: string): Promise<void> {
+    // Reuse the one shared/primed element rather than `new Audio(...)` -
+    // see the comment on sharedAudioElement above for why.
+    const audio = getSharedAudioElement();
+    audio.src = `data:audio/mp3;base64,${audioContent}`;
+    this.emit('tts-start');
+    await new Promise<void>(resolve => {
+      const done = () => {
+        this.cancelPlayback = null;
+        resolve();
+      };
+      this.cancelPlayback = () => {
+        audio.pause();
+        this.emit('tts-cancel');
+        done();
+      };
+      audio.onended = () => {
+        this.emit('tts-finish');
+        done();
+      };
+      audio.onerror = () => {
+        this.emit('tts-cancel');
+        done();
+      };
+      audio.play().catch(() => {
+        this.emit('tts-cancel');
+        done();
+      });
+    });
   }
 
   async stop(): Promise<void> {

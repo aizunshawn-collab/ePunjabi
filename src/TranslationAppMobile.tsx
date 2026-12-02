@@ -249,26 +249,30 @@ const stopAllSpeech = () => {
 // back to (see ai_backend_server.py's /tts route + google_tts_fallback.py),
 // so Punjabi speech output is identical across every platform. Returns
 // false (never throws) so the caller can fall back to the native engine.
-const speakPunjabiViaBackend = async (text: string): Promise<boolean> => {
+const speakPunjabiViaBackend = async (text: string, preloadedAudio?: string): Promise<boolean> => {
   const generation = speechGeneration;
   try {
-    const response = await fetchWithTimeout(
-      `${getBackendUrl()}/tts`,
-      {
-        method: 'POST',
-        headers: backendHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({text, language: 'pa'}),
-      },
-      30000,
-    );
-    if (!response.ok) {
-      return false;
+    let audioContent = preloadedAudio;
+    if (!audioContent) {
+      const response = await fetchWithTimeout(
+        `${getBackendUrl()}/tts`,
+        {
+          method: 'POST',
+          headers: backendHeaders({'Content-Type': 'application/json'}),
+          body: JSON.stringify({text, language: 'pa'}),
+        },
+        30000,
+      );
+      if (!response.ok) {
+        return false;
+      }
+      const data = await response.json();
+      if (typeof data.audioContent !== 'string') {
+        return false;
+      }
+      audioContent = data.audioContent as string;
     }
-    const data = await response.json();
-    if (typeof data.audioContent !== 'string') {
-      return false;
-    }
-    await RNFS.writeFile(TTS_OUTPUT_PATH, data.audioContent, 'base64');
+    await RNFS.writeFile(TTS_OUTPUT_PATH, audioContent, 'base64');
     if (generation !== speechGeneration) {
       return true;
     }
@@ -283,6 +287,12 @@ const fetchWithTimeout = (url: string, options: RequestInit, timeoutMs: number):
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, {...options, signal: controller.signal}).finally(() => clearTimeout(timeoutId));
+};
+
+// Fire-and-forget: pages the translation models back into memory after the server
+// wakes from sleep, so the first real translation isn't slow. A body-less POST needs no CORS preflight.
+const warmUpBackend = () => {
+  fetch(`${getBackendUrl()}/warmup`, {method: 'POST'}).catch(() => {});
 };
 
 // Quick pre-flight check used before recording starts, so we can decide
@@ -343,6 +353,7 @@ type LocalTranslationResult = {
   translation: string;
   confidence: number | null;
   nameUncertain: boolean;
+  audioContent?: string;
 };
 
 // Translate via the local AI backend (IndicTrans2). Throws if the backend is
@@ -357,13 +368,21 @@ const translateLocalAI = async (
   targetLang: string,
   verify: boolean = false,
   gender: 'm' | 'f' = 'm',
+  withAudio: boolean = false,
 ): Promise<LocalTranslationResult> => {
   const response = await fetchWithTimeout(
     `${getBackendUrl()}/translate`,
     {
       method: 'POST',
       headers: backendHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({text, source_lang: sourceLang, target_lang: targetLang, verify, gender}),
+      body: JSON.stringify({
+        text,
+        source_lang: sourceLang,
+        target_lang: targetLang,
+        verify,
+        gender,
+        with_audio: withAudio,
+      }),
     },
     AI_BACKEND_TRANSLATE_TIMEOUT_MS,
   );
@@ -380,6 +399,7 @@ const translateLocalAI = async (
     translation: data.translation,
     confidence: typeof data.confidence === 'number' ? data.confidence : null,
     nameUncertain: data.name_uncertain === true,
+    audioContent: typeof data.audioContent === 'string' ? data.audioContent : undefined,
   };
 };
 
@@ -1130,6 +1150,7 @@ const TranslationAppMobile = (): JSX.Element => {
     initializeTts();
 
     loadPersistedBackendUrl().then(async url => {
+      warmUpBackend();
       setServerUrlDraft(url);
       setServerStatus('testing');
       const reachable = await isBackendReachable();
@@ -1369,6 +1390,7 @@ const TranslationAppMobile = (): JSX.Element => {
     setTranslatedText('');
     setIsProcessingSpeech(false);
 
+    warmUpBackend();
     const backendUp = await isBackendReachable();
     if (!backendUp) {
       recordingModeRef.current = 'ondevice';
@@ -1730,7 +1752,7 @@ const TranslationAppMobile = (): JSX.Element => {
       for (const piece of pieces) {
         const request = previous.then(() =>
           translationRequestIdRef.current === requestId
-            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender)
+            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender, targetLang === 'pa' && !mutedRef.current)
             : Promise.reject(new Error('superseded')),
         );
         pending.push(request);
@@ -1756,7 +1778,7 @@ const TranslationAppMobile = (): JSX.Element => {
           setStatus(T.translationCompleteMsg(LANGUAGE_NAMES[targetLang]));
         } else {
           setStatus(T.speaking(LANGUAGE_NAMES[targetLang]));
-          await speakTranslation(result.translation, targetLang);
+          await speakTranslation(result.translation, targetLang, result.audioContent);
         }
         if (translationRequestIdRef.current !== requestId) {
           return;
@@ -1807,8 +1829,13 @@ const TranslationAppMobile = (): JSX.Element => {
     speakTranslation(translatedText, outputLanguageRef.current);
   };
 
-  const speakTranslation = async (text: string, languageCode: string) => {
+  const speakTranslation = async (text: string, languageCode: string, audioContent?: string) => {
     const generation = speechGeneration;
+    const webPlayer = Tts as unknown as {playBase64Audio?: (audio: string) => Promise<void>};
+    if (audioContent && Platform.OS === 'web' && webPlayer.playBase64Audio) {
+      await webPlayer.playBase64Audio(audioContent);
+      return;
+    }
     // Punjabi: use the same backend Google Cloud TTS model as the web build,
     // instead of whatever (if any) Punjabi voice the native OS has installed
     // - keeps speech output identical across platforms. Falls back to the
@@ -1817,7 +1844,7 @@ const TranslationAppMobile = (): JSX.Element => {
       const strings = UI_STRINGS[uiLanguageRef.current];
       const langName = LANGUAGE_NAME_MAP[uiLanguageRef.current][languageCode];
       setStatus(strings.speaking(langName));
-      const played = await speakPunjabiViaBackend(text);
+      const played = await speakPunjabiViaBackend(text, audioContent);
       if (played) {
         setStatus(strings.translationCompleteMsg(langName));
         return;
