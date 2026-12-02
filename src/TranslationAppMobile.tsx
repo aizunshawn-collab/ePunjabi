@@ -26,6 +26,10 @@ import DocumentPicker from 'react-native-document-picker';
 import Share from 'react-native-share';
 import RNPrint from 'react-native-print';
 import {CameraRoll} from '@react-native-camera-roll/camera-roll';
+import flagUS from './assets/flags/us.png';
+import flagGB from './assets/flags/gb.png';
+import flagAU from './assets/flags/au.png';
+import flagCA from './assets/flags/ca.png';
 
 // Local self-hosted AI backend (IndicTrans2 + Whisper, see ai_backend_server.py).
 // This app relies entirely on this backend for translation/detection - there
@@ -1001,6 +1005,13 @@ const HISTORY_MAX_ENTRIES = 100;
 const VOICE_GENDER_STORAGE_KEY = 'tts_voice_gender';
 const ENGLISH_ACCENT_STORAGE_KEY = 'tts_english_accent';
 const ENGLISH_ACCENTS: EnglishAccent[] = ['en-US', 'en-GB', 'en-AU', 'en-CA'];
+const ACCENT_FLAGS: Record<EnglishAccent, number | string> = {
+  'en-US': flagUS,
+  'en-GB': flagGB,
+  'en-AU': flagAU,
+  'en-CA': flagCA,
+};
+const imageSource = (asset: number | string) => (typeof asset === 'string' ? {uri: asset} : asset);
 
 // ---- Theme (light/dark) -----------------------------------------------
 // A small token palette instead of hardcoded hex values throughout the
@@ -2351,7 +2362,7 @@ const TranslationAppMobile = (): JSX.Element => {
                     key={accent}
                     style={[styles.voiceOption, englishAccent === accent && styles.voiceOptionSelected]}
                     onPress={() => chooseEnglishAccent(accent)}>
-                    <Icon name="language" size={16} color={theme.accent} style={styles.iconInline} />
+                    <Image source={imageSource(ACCENT_FLAGS[accent])} style={styles.accentFlag} />
                     <Text style={styles.voiceOptionText}>
                       {T.accentNames[accent]}
                       {available ? '' : ` ${T.notOnDevice}`}
@@ -2965,6 +2976,14 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
   voiceOptionText: {
     fontSize: 14,
     color: theme.textPrimary,
+  },
+  accentFlag: {
+    width: 24,
+    height: 16,
+    borderRadius: 2,
+    marginRight: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border,
   },
   testSection: {
     backgroundColor: theme.surface,
