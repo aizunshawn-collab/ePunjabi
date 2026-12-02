@@ -669,6 +669,7 @@ interface UiStrings {
   femalePremium: string;
   malePremium: string;
   testVoiceTitle: string;
+  testEnglishVoiceTitle: string;
   genderSectionTitle: string;
   genderHint: string;
   genderMale: string;
@@ -775,6 +776,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     femalePremium: 'Female (Premium)',
     malePremium: 'Male (Premium)',
     testVoiceTitle: 'Test Punjabi Voice',
+    testEnglishVoiceTitle: 'Test English Voice',
     genderSectionTitle: 'Speaker Gender (for English→Punjabi)',
     genderHint:
       'Punjabi verb forms change based on the speaker\'s gender (e.g. "I am tired" / "I forgot"). Pick yours so these phrases translate correctly - this only affects English-to-Punjabi translation.',
@@ -880,6 +882,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     femalePremium: 'ਔਰਤ (ਪ੍ਰੀਮੀਅਮ)',
     malePremium: 'ਮਰਦ (ਪ੍ਰੀਮੀਅਮ)',
     testVoiceTitle: 'ਪੰਜਾਬੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
+    testEnglishVoiceTitle: 'ਅੰਗਰੇਜ਼ੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
     genderSectionTitle: 'ਬੋਲਣ ਵਾਲੇ ਦਾ ਲਿੰਗ (ਅੰਗਰੇਜ਼ੀ→ਪੰਜਾਬੀ ਲਈ)',
     genderHint:
       'ਪੰਜਾਬੀ ਕਿਰਿਆ ਰੂਪ ਬੋਲਣ ਵਾਲੇ ਦੇ ਲਿੰਗ ਤੇ ਨਿਰਭਰ ਕਰਦੇ ਹਨ (ਜਿਵੇਂ "ਮੈਂ ਥੱਕ ਗਿਆ/ਗਈ")। ਆਪਣਾ ਚੁਣੋ ਤਾਂ ਜੋ ਇਹ ਵਾਕ ਸਹੀ ਅਨੁਵਾਦ ਹੋਣ - ਇਹ ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਤੋਂ ਪੰਜਾਬੀ ਅਨੁਵਾਦ ਤੇ ਅਸਰ ਪਾਉਂਦਾ ਹੈ।',
@@ -2226,6 +2229,26 @@ const TranslationAppMobile = (): JSX.Element => {
                       speakTranslation(phrase.punjabi, 'pa');
                     }}>
                     <Text style={styles.phraseText}>{phrase.punjabi}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.testSection}>
+              <View style={styles.sectionTitleRow}>
+                <Icon name="science" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.testEnglishVoiceTitle}</Text>
+              </View>
+              <View style={styles.phrasesGrid}>
+                {testPhrases.map((phrase, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={styles.phraseButton}
+                    onPress={() => {
+                      primeWebAudio();
+                      speakTranslation(phrase.english, 'en');
+                    }}>
+                    <Text style={styles.phraseText}>{phrase.english}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
