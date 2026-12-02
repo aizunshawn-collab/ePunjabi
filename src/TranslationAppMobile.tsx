@@ -193,6 +193,7 @@ const primeWebAudio = () => {
 // Bumped by stopAllSpeech() so a clip that is still being fetched never starts playing.
 let speechGeneration = 0;
 let stopActivePlayback: (() => void) | null = null;
+let currentVoiceGender: 'f' | 'm' = 'f';
 
 // Plays a local audio file to completion via the same recorder/player
 // instance used for voice input, resolving once playback finishes.
@@ -223,36 +224,34 @@ const stopAllSpeech = () => {
   Promise.resolve(Tts.stop()).catch(() => {});
 };
 
-// Native Android/iOS TTS engines ship whatever Punjabi voice (if any) the
-// device/OS happens to have installed, which is inconsistent and (per the
-// embedded pa-in-x-pac-lstm-embedded voice tested on-emulator) can be low
-// quality. Use the same backend Google Cloud TTS model the web build falls
-// back to (see ai_backend_server.py's /tts route + google_tts_fallback.py),
-// so Punjabi speech output is identical across every platform. Returns
-// false (never throws) so the caller can fall back to the native engine.
-const speakPunjabiViaBackend = async (text: string, preloadedAudio?: string): Promise<boolean> => {
+// Google Cloud TTS via the backend, so both platforms get the same voices and the
+// selected male/female voice. Returns undefined (never throws) on any failure.
+const fetchTtsAudio = async (text: string, language: 'en' | 'pa'): Promise<string | undefined> => {
+  try {
+    const response = await fetchWithTimeout(
+      `${getBackendUrl()}/tts`,
+      {
+        method: 'POST',
+        headers: backendHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({text, language, voice_gender: currentVoiceGender}),
+      },
+      30000,
+    );
+    if (!response.ok) {
+      return undefined;
+    }
+    const data = await response.json();
+    return typeof data.audioContent === 'string' ? data.audioContent : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+// Native only: plays backend mp3 audio. Returns false (never throws) so the caller
+// can fall back to the device's own TTS engine.
+const playBackendAudio = async (audioContent: string): Promise<boolean> => {
   const generation = speechGeneration;
   try {
-    let audioContent = preloadedAudio;
-    if (!audioContent) {
-      const response = await fetchWithTimeout(
-        `${getBackendUrl()}/tts`,
-        {
-          method: 'POST',
-          headers: backendHeaders({'Content-Type': 'application/json'}),
-          body: JSON.stringify({text, language: 'pa'}),
-        },
-        30000,
-      );
-      if (!response.ok) {
-        return false;
-      }
-      const data = await response.json();
-      if (typeof data.audioContent !== 'string') {
-        return false;
-      }
-      audioContent = data.audioContent as string;
-    }
     await RNFS.writeFile(TTS_OUTPUT_PATH, audioContent, 'base64');
     if (generation !== speechGeneration) {
       return true;
@@ -363,6 +362,7 @@ const translateLocalAI = async (
         verify,
         gender,
         with_audio: withAudio,
+        voice_gender: currentVoiceGender,
       }),
     },
     AI_BACKEND_TRANSLATE_TIMEOUT_MS,
@@ -670,6 +670,11 @@ interface UiStrings {
   malePremium: string;
   testVoiceTitle: string;
   testEnglishVoiceTitle: string;
+  customVoiceTitle: string;
+  customVoicePlaceholder: string;
+  speakEnglishVoice: string;
+  speakPunjabiVoice: string;
+  deleteEntry: string;
   genderSectionTitle: string;
   genderHint: string;
   genderMale: string;
@@ -777,6 +782,11 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     malePremium: 'Male (Premium)',
     testVoiceTitle: 'Test Punjabi Voice',
     testEnglishVoiceTitle: 'Test English Voice',
+    customVoiceTitle: 'Type Your Own Words',
+    customVoicePlaceholder: 'Type what you want the voice to say...',
+    speakEnglishVoice: 'Say it in the English voice',
+    speakPunjabiVoice: 'Say it in the Punjabi voice',
+    deleteEntry: 'Delete',
     genderSectionTitle: 'Speaker Gender (for English→Punjabi)',
     genderHint:
       'Punjabi verb forms change based on the speaker\'s gender (e.g. "I am tired" / "I forgot"). Pick yours so these phrases translate correctly - this only affects English-to-Punjabi translation.',
@@ -883,6 +893,11 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     malePremium: 'ਮਰਦ (ਪ੍ਰੀਮੀਅਮ)',
     testVoiceTitle: 'ਪੰਜਾਬੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
     testEnglishVoiceTitle: 'ਅੰਗਰੇਜ਼ੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
+    customVoiceTitle: 'ਆਪਣੇ ਸ਼ਬਦ ਲਿਖੋ',
+    customVoicePlaceholder: 'ਲਿਖੋ ਕਿ ਆਵਾਜ਼ ਕੀ ਬੋਲੇ...',
+    speakEnglishVoice: 'ਅੰਗਰੇਜ਼ੀ ਆਵਾਜ਼ ਵਿੱਚ ਸੁਣੋ',
+    speakPunjabiVoice: 'ਪੰਜਾਬੀ ਆਵਾਜ਼ ਵਿੱਚ ਸੁਣੋ',
+    deleteEntry: 'ਮਿਟਾਓ',
     genderSectionTitle: 'ਬੋਲਣ ਵਾਲੇ ਦਾ ਲਿੰਗ (ਅੰਗਰੇਜ਼ੀ→ਪੰਜਾਬੀ ਲਈ)',
     genderHint:
       'ਪੰਜਾਬੀ ਕਿਰਿਆ ਰੂਪ ਬੋਲਣ ਵਾਲੇ ਦੇ ਲਿੰਗ ਤੇ ਨਿਰਭਰ ਕਰਦੇ ਹਨ (ਜਿਵੇਂ "ਮੈਂ ਥੱਕ ਗਿਆ/ਗਈ")। ਆਪਣਾ ਚੁਣੋ ਤਾਂ ਜੋ ਇਹ ਵਾਕ ਸਹੀ ਅਨੁਵਾਦ ਹੋਣ - ਇਹ ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਤੋਂ ਪੰਜਾਬੀ ਅਨੁਵਾਦ ਤੇ ਅਸਰ ਪਾਉਂਦਾ ਹੈ।',
@@ -939,6 +954,7 @@ interface HistoryEntry {
 // Kept on the device only (localStorage on web).
 const HISTORY_STORAGE_KEY = 'translation_history';
 const HISTORY_MAX_ENTRIES = 100;
+const VOICE_GENDER_STORAGE_KEY = 'tts_voice_gender';
 
 // ---- Theme (light/dark) -----------------------------------------------
 // A small token palette instead of hardcoded hex values throughout the
@@ -1005,6 +1021,7 @@ const TranslationAppMobile = (): JSX.Element => {
   const [isProcessingSpeech, setIsProcessingSpeech] = useState(false);
   const [status, setStatus] = useState('Ready for voice translation');
   const [selectedVoice, setSelectedVoice] = useState('pa-IN-Wavenet-A');
+  const [customVoiceText, setCustomVoiceText] = useState('');
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
   const [typedText, setTypedText] = useState('');
   // Starts as 'pa', not 'en': this only affects the FIRST on-device-fallback
@@ -1080,7 +1097,31 @@ const TranslationAppMobile = (): JSX.Element => {
         }
       })
       .catch(() => {});
+    AsyncStorage.getItem(VOICE_GENDER_STORAGE_KEY)
+      .then(stored => {
+        if (stored === 'm' || stored === 'f') {
+          currentVoiceGender = stored;
+          setSelectedVoice(stored === 'm' ? 'pa-IN-Wavenet-B' : 'pa-IN-Wavenet-A');
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const chooseVoice = (voice: string) => {
+    const gender = voice === 'pa-IN-Wavenet-B' ? 'm' : 'f';
+    currentVoiceGender = gender;
+    setSelectedVoice(voice);
+    AsyncStorage.setItem(VOICE_GENDER_STORAGE_KEY, gender).catch(() => {});
+  };
+
+  const speakTest = (text: string, language: 'en' | 'pa') => {
+    if (!text.trim()) {
+      return;
+    }
+    stopAllSpeech();
+    primeWebAudio();
+    speakTranslation(text.trim(), language);
+  };
 
   const saveHistory = (entries: HistoryEntry[]) => {
     setHistory(entries);
@@ -1383,6 +1424,7 @@ const TranslationAppMobile = (): JSX.Element => {
 
   const stopVoiceRecognition = async () => {
     primeWebAudio();
+    const requestId = translationRequestIdRef.current;
     if (recordingModeRef.current === 'ondevice') {
       await stopOnDeviceVoiceRecognition();
       return;
@@ -1403,6 +1445,9 @@ const TranslationAppMobile = (): JSX.Element => {
         live && typeof live.transcript === 'string' && live.transcript.trim()
           ? {transcript: live.transcript, language: live.language ?? '', numeralUncertain: false}
           : await transcribeLocalAI(await RNFS.readFile(VOICE_RECORDING_PATH, 'base64'), getLanguageHint());
+      if (requestId !== translationRequestIdRef.current) {
+        return;
+      }
       setIsProcessingSpeech(false);
 
       if (transcript.trim()) {
@@ -1413,6 +1458,9 @@ const TranslationAppMobile = (): JSX.Element => {
       }
     } catch (error) {
       console.error('Backend transcription failed:', error);
+      if (requestId !== translationRequestIdRef.current) {
+        return;
+      }
       setIsProcessingSpeech(false);
       setStatus(T.speechError(String(error)));
     }
@@ -1440,6 +1488,9 @@ const TranslationAppMobile = (): JSX.Element => {
     // Cancels any pieces still being translated/spoken, then cuts off current speech.
     translationRequestIdRef.current += 1;
     stopAllSpeech();
+    setIsLoading(false);
+    setIsProcessingSpeech(false);
+    setIsScanningPhoto(false);
     setInputText('');
     setTranslatedText('');
     setTypedText('');
@@ -1457,8 +1508,12 @@ const TranslationAppMobile = (): JSX.Element => {
     setTranslatedText('');
     setIsScanningPhoto(true);
     setStatus(T.scanningPhoto);
+    const requestId = translationRequestIdRef.current;
     try {
       const {text} = await scanPhotoLocalAI(asset.base64, 'auto');
+      if (requestId !== translationRequestIdRef.current) {
+        return;
+      }
       const recognizedText = text.trim();
       if (!recognizedText) {
         setStatus(T.ocrNoTextFound);
@@ -1468,7 +1523,9 @@ const TranslationAppMobile = (): JSX.Element => {
       translateAndSpeak(recognizedText);
     } catch (error) {
       console.error('OCR error:', error);
-      setStatus(T.ocrFailed(String(error)));
+      if (requestId === translationRequestIdRef.current) {
+        setStatus(T.ocrFailed(String(error)));
+      }
     } finally {
       setIsScanningPhoto(false);
     }
@@ -1710,7 +1767,7 @@ const TranslationAppMobile = (): JSX.Element => {
       for (const piece of pieces) {
         const request = previous.then(() =>
           translationRequestIdRef.current === requestId
-            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender, targetLang === 'pa' && !mutedRef.current)
+            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender, !mutedRef.current)
             : Promise.reject(new Error('superseded')),
         );
         pending.push(request);
@@ -1790,24 +1847,17 @@ const TranslationAppMobile = (): JSX.Element => {
 
   const speakTranslation = async (text: string, languageCode: string, audioContent?: string) => {
     const generation = speechGeneration;
-    const webPlayer = Tts as unknown as {playBase64Audio?: (audio: string) => Promise<void>};
-    if (audioContent && Platform.OS === 'web' && webPlayer.playBase64Audio) {
-      await webPlayer.playBase64Audio(audioContent);
+    const audio = audioContent ?? (await fetchTtsAudio(text, languageCode === 'pa' ? 'pa' : 'en'));
+    if (generation !== speechGeneration) {
       return;
     }
-    // Punjabi: use the same backend Google Cloud TTS model as the web build,
-    // instead of whatever (if any) Punjabi voice the native OS has installed
-    // - keeps speech output identical across platforms. Falls back to the
-    // native engine below if the backend is unreachable.
-    if (Platform.OS !== 'web' && languageCode === 'pa') {
-      const strings = UI_STRINGS[uiLanguageRef.current];
-      const langName = LANGUAGE_NAME_MAP[uiLanguageRef.current][languageCode];
-      setStatus(strings.speaking(langName));
-      const played = await speakPunjabiViaBackend(text, audioContent);
-      if (played) {
-        setStatus(strings.translationCompleteMsg(langName));
-        return;
-      }
+    const webPlayer = Tts as unknown as {playBase64Audio?: (audio: string) => Promise<void>};
+    if (audio && Platform.OS === 'web' && webPlayer.playBase64Audio) {
+      await webPlayer.playBase64Audio(audio);
+      return;
+    }
+    if (audio && Platform.OS !== 'web' && (await playBackendAudio(audio))) {
+      return;
     }
     try {
       const ttsLocale = languageCode === 'pa' ? 'pa-IN' : 'en-US';
@@ -2042,6 +2092,13 @@ const TranslationAppMobile = (): JSX.Element => {
               )}
             </View>
 
+            {(isLoading || isProcessingSpeech || isScanningPhoto) && (
+              <TouchableOpacity style={styles.cancelButton} onPress={resetToButtons}>
+                <Icon name="close" size={18} color="#ffffff" style={styles.iconInline} />
+                <Text style={styles.cancelButtonText}>{T.cancel}</Text>
+              </TouchableOpacity>
+            )}
+
             {!!documentResult && !!documentLocalPath && (
               <View style={styles.documentResultCard}>
                 <Text style={styles.documentResultTitle}>{T.documentResultTitle}</Text>
@@ -2202,13 +2259,13 @@ const TranslationAppMobile = (): JSX.Element => {
               </View>
               <TouchableOpacity
                 style={[styles.voiceOption, selectedVoice === 'pa-IN-Wavenet-A' && styles.voiceOptionSelected]}
-                onPress={() => setSelectedVoice('pa-IN-Wavenet-A')}>
+                onPress={() => chooseVoice('pa-IN-Wavenet-A')}>
                 <Icon name="person" size={16} color={theme.accent} style={styles.iconInline} />
                 <Text style={styles.voiceOptionText}>{T.femalePremium}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.voiceOption, selectedVoice === 'pa-IN-Wavenet-B' && styles.voiceOptionSelected]}
-                onPress={() => setSelectedVoice('pa-IN-Wavenet-B')}>
+                onPress={() => chooseVoice('pa-IN-Wavenet-B')}>
                 <Icon name="person" size={16} color={theme.accent} style={styles.iconInline} />
                 <Text style={styles.voiceOptionText}>{T.malePremium}</Text>
               </TouchableOpacity>
@@ -2224,10 +2281,7 @@ const TranslationAppMobile = (): JSX.Element => {
                   <TouchableOpacity
                     key={index}
                     style={styles.phraseButton}
-                    onPress={() => {
-                      primeWebAudio();
-                      speakTranslation(phrase.punjabi, 'pa');
-                    }}>
+                    onPress={() => speakTest(phrase.punjabi, 'pa')}>
                     <Text style={styles.phraseText}>{phrase.punjabi}</Text>
                   </TouchableOpacity>
                 ))}
@@ -2244,13 +2298,33 @@ const TranslationAppMobile = (): JSX.Element => {
                   <TouchableOpacity
                     key={index}
                     style={styles.phraseButton}
-                    onPress={() => {
-                      primeWebAudio();
-                      speakTranslation(phrase.english, 'en');
-                    }}>
+                    onPress={() => speakTest(phrase.english, 'en')}>
                     <Text style={styles.phraseText}>{phrase.english}</Text>
                   </TouchableOpacity>
                 ))}
+              </View>
+            </View>
+
+            <View style={styles.testSection}>
+              <View style={styles.sectionTitleRow}>
+                <Icon name="edit" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.customVoiceTitle}</Text>
+              </View>
+              <TextInput
+                style={styles.customVoiceInput}
+                placeholder={T.customVoicePlaceholder}
+                placeholderTextColor={theme.textSecondary}
+                value={customVoiceText}
+                onChangeText={setCustomVoiceText}
+                multiline
+              />
+              <View style={styles.phrasesGrid}>
+                <TouchableOpacity style={styles.phraseButton} onPress={() => speakTest(customVoiceText, 'en')}>
+                  <Text style={styles.phraseText}>{T.speakEnglishVoice}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.phraseButton} onPress={() => speakTest(customVoiceText, 'pa')}>
+                  <Text style={styles.phraseText}>{T.speakPunjabiVoice}</Text>
+                </TouchableOpacity>
               </View>
             </View>
           </>
@@ -2279,6 +2353,12 @@ const TranslationAppMobile = (): JSX.Element => {
                     speakTranslation(entry.translation, entry.targetLang);
                   }}>
                   <Icon name="volume-up" size={22} color={theme.accent} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.historyPlay}
+                  accessibilityLabel={T.deleteEntry}
+                  onPress={() => saveHistory(history.filter(e => e.time !== entry.time))}>
+                  <Icon name="delete-outline" size={22} color={theme.danger} />
                 </TouchableOpacity>
               </View>
             ))}
@@ -2876,6 +2956,35 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     color: theme.danger,
     fontSize: 14,
     fontWeight: '600',
+  },
+  cancelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    backgroundColor: theme.danger,
+    paddingVertical: 10,
+    paddingHorizontal: 28,
+    borderRadius: 22,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  cancelButtonText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  customVoiceInput: {
+    backgroundColor: theme.surfaceAlt,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: theme.border,
+    padding: 10,
+    fontSize: 15,
+    color: theme.textPrimary,
+    minHeight: 60,
+    marginBottom: 10,
+    textAlignVertical: 'top',
   },
 });
 
