@@ -194,6 +194,36 @@ const primeWebAudio = () => {
 let speechGeneration = 0;
 let stopActivePlayback: (() => void) | null = null;
 let currentVoiceGender: 'f' | 'm' = 'f';
+let currentEnglishAccent: EnglishAccent = 'en-US';
+
+type EnglishAccent = 'en-US' | 'en-GB' | 'en-AU' | 'en-CA';
+type DeviceVoice = {id: string; name: string; language: string};
+
+// Devices don't report a voice's gender, so it is guessed from well-known voice names.
+const FEMALE_VOICE_NAMES = /female|zira|aria|jenny|libby|sonia|maisie|natasha|annette|clara|samantha|karen|moira|tessa|victoria|susan|hazel|serena|kate|catherine|allison|ava|emma|michelle|joanna|nicky|fiona|martha|heera|neerja|linda|heather/i;
+const MALE_VOICE_NAMES = /\bmale|david|mark|guy|ryan|william|liam|daniel|alex\b|fred|george|james|thomas|arthur|oliver|aaron|gordon|nathan|christopher|eric|brian|andrew|roger|lee\b|richard|ravi|prabhat|duncan|darren|ken\b|tom\b/i;
+
+const guessVoiceGender = (name: string): 'f' | 'm' | null =>
+  FEMALE_VOICE_NAMES.test(name) ? 'f' : MALE_VOICE_NAMES.test(name) ? 'm' : null;
+
+const voicesForAccent = (voices: DeviceVoice[], accent: EnglishAccent): DeviceVoice[] =>
+  voices.filter(v => v.language.replace('_', '-').toLowerCase() === accent.toLowerCase());
+
+const pickEnglishVoice = (voices: DeviceVoice[], accent: EnglishAccent, gender: 'f' | 'm'): DeviceVoice | undefined => {
+  const sameAccent = voicesForAccent(voices, accent);
+  return sameAccent.find(v => guessVoiceGender(v.name) === gender) ?? sameAccent[0];
+};
+
+let cachedDeviceVoices: DeviceVoice[] = [];
+const loadDeviceVoices = async (): Promise<DeviceVoice[]> => {
+  try {
+    const list = (await Tts.voices()) as unknown as Array<DeviceVoice & {notInstalled?: boolean}>;
+    cachedDeviceVoices = list.filter(v => !v.notInstalled);
+  } catch {
+    cachedDeviceVoices = [];
+  }
+  return cachedDeviceVoices;
+};
 
 // Plays a local audio file to completion via the same recorder/player
 // instance used for voice input, resolving once playback finishes.
@@ -666,6 +696,10 @@ interface UiStrings {
   englishOnly: string;
   punjabiOnly: string;
   voiceSelectionTitle: string;
+  englishAccentTitle: string;
+  englishAccentHint: string;
+  accentNames: Record<EnglishAccent, string>;
+  notOnDevice: string;
   femalePremium: string;
   malePremium: string;
   testVoiceTitle: string;
@@ -778,6 +812,11 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     englishOnly: 'English Only',
     punjabiOnly: 'Punjabi Only',
     voiceSelectionTitle: 'Voice Selection',
+    englishAccentTitle: 'English Accent',
+    englishAccentHint:
+      "English is spoken with your device's own voices, so it's instant and free. Which accents and male/female voices you get depends on what your device has installed.",
+    accentNames: {'en-US': 'American', 'en-GB': 'British', 'en-AU': 'Australian', 'en-CA': 'Canadian'},
+    notOnDevice: '(not on this device)',
     femalePremium: 'Female (Premium)',
     malePremium: 'Male (Premium)',
     testVoiceTitle: 'Test Punjabi Voice',
@@ -889,6 +928,11 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     englishOnly: 'ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ',
     punjabiOnly: 'ਸਿਰਫ਼ ਪੰਜਾਬੀ',
     voiceSelectionTitle: 'ਆਵਾਜ਼ ਦੀ ਚੋਣ',
+    englishAccentTitle: 'ਅੰਗਰੇਜ਼ੀ ਲਹਿਜਾ',
+    englishAccentHint:
+      'ਅੰਗਰੇਜ਼ੀ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਦੀਆਂ ਆਪਣੀਆਂ ਆਵਾਜ਼ਾਂ ਨਾਲ ਬੋਲੀ ਜਾਂਦੀ ਹੈ, ਇਸ ਲਈ ਇਹ ਤੁਰੰਤ ਅਤੇ ਮੁਫ਼ਤ ਹੈ। ਕਿਹੜੇ ਲਹਿਜੇ ਅਤੇ ਮਰਦ/ਔਰਤ ਆਵਾਜ਼ਾਂ ਮਿਲਦੀਆਂ ਹਨ, ਇਹ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਤੇ ਨਿਰਭਰ ਕਰਦਾ ਹੈ।',
+    accentNames: {'en-US': 'ਅਮਰੀਕੀ', 'en-GB': 'ਬ੍ਰਿਟਿਸ਼', 'en-AU': 'ਆਸਟ੍ਰੇਲੀਅਨ', 'en-CA': 'ਕੈਨੇਡੀਅਨ'},
+    notOnDevice: '(ਇਸ ਡਿਵਾਈਸ ਤੇ ਨਹੀਂ)',
     femalePremium: 'ਔਰਤ (ਪ੍ਰੀਮੀਅਮ)',
     malePremium: 'ਮਰਦ (ਪ੍ਰੀਮੀਅਮ)',
     testVoiceTitle: 'ਪੰਜਾਬੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
@@ -955,6 +999,8 @@ interface HistoryEntry {
 const HISTORY_STORAGE_KEY = 'translation_history';
 const HISTORY_MAX_ENTRIES = 100;
 const VOICE_GENDER_STORAGE_KEY = 'tts_voice_gender';
+const ENGLISH_ACCENT_STORAGE_KEY = 'tts_english_accent';
+const ENGLISH_ACCENTS: EnglishAccent[] = ['en-US', 'en-GB', 'en-AU', 'en-CA'];
 
 // ---- Theme (light/dark) -----------------------------------------------
 // A small token palette instead of hardcoded hex values throughout the
@@ -1021,6 +1067,8 @@ const TranslationAppMobile = (): JSX.Element => {
   const [isProcessingSpeech, setIsProcessingSpeech] = useState(false);
   const [status, setStatus] = useState('Ready for voice translation');
   const [selectedVoice, setSelectedVoice] = useState('pa-IN-Wavenet-A');
+  const [englishAccent, setEnglishAccent] = useState<EnglishAccent>('en-US');
+  const [deviceVoices, setDeviceVoices] = useState<DeviceVoice[]>([]);
   const [customVoiceText, setCustomVoiceText] = useState('');
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
   const [typedText, setTypedText] = useState('');
@@ -1105,7 +1153,21 @@ const TranslationAppMobile = (): JSX.Element => {
         }
       })
       .catch(() => {});
+    AsyncStorage.getItem(ENGLISH_ACCENT_STORAGE_KEY)
+      .then(stored => {
+        if (stored && ENGLISH_ACCENTS.includes(stored as EnglishAccent)) {
+          currentEnglishAccent = stored as EnglishAccent;
+          setEnglishAccent(stored as EnglishAccent);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const chooseEnglishAccent = (accent: EnglishAccent) => {
+    currentEnglishAccent = accent;
+    setEnglishAccent(accent);
+    AsyncStorage.setItem(ENGLISH_ACCENT_STORAGE_KEY, accent).catch(() => {});
+  };
 
   const chooseVoice = (voice: string) => {
     const gender = voice === 'pa-IN-Wavenet-B' ? 'm' : 'f';
@@ -1191,12 +1253,10 @@ const TranslationAppMobile = (): JSX.Element => {
       setStatus(strings.translationCompleteMsg(LANGUAGE_NAME_MAP[uiLanguageRef.current][outputLanguageRef.current]));
     });
     Tts.addEventListener('tts-cancel', () => setStatus(UI_STRINGS[uiLanguageRef.current].ready));
-    // TEMP DIAGNOSTIC: log all installed voices so we can see which Punjabi
-    // voice variants are available on this device/emulator.
     Tts.getInitStatus()
-      .then(() => Tts.voices())
-      .then((v: any) => console.log('TTS_VOICES_DEBUG', JSON.stringify(v)))
-      .catch((e: any) => console.log('TTS_VOICES_DEBUG_ERROR', e));
+      .then(loadDeviceVoices)
+      .then(setDeviceVoices)
+      .catch(() => {});
   };
 
   const requestMicrophonePermission = async () => {
@@ -1767,7 +1827,7 @@ const TranslationAppMobile = (): JSX.Element => {
       for (const piece of pieces) {
         const request = previous.then(() =>
           translationRequestIdRef.current === requestId
-            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender, !mutedRef.current)
+            ? translateLocalAI(piece, sourceLang, targetLang, false, speakerGender, targetLang === 'pa' && !mutedRef.current)
             : Promise.reject(new Error('superseded')),
         );
         pending.push(request);
@@ -1847,7 +1907,8 @@ const TranslationAppMobile = (): JSX.Element => {
 
   const speakTranslation = async (text: string, languageCode: string, audioContent?: string) => {
     const generation = speechGeneration;
-    const audio = audioContent ?? (await fetchTtsAudio(text, languageCode === 'pa' ? 'pa' : 'en'));
+    // English uses the device's own voices (instant, free); Punjabi needs the backend voice.
+    const audio = languageCode === 'pa' ? audioContent ?? (await fetchTtsAudio(text, 'pa')) : undefined;
     if (generation !== speechGeneration) {
       return;
     }
@@ -1860,8 +1921,14 @@ const TranslationAppMobile = (): JSX.Element => {
       return;
     }
     try {
-      const ttsLocale = languageCode === 'pa' ? 'pa-IN' : 'en-US';
+      const ttsLocale = languageCode === 'pa' ? 'pa-IN' : currentEnglishAccent;
       await Tts.setDefaultLanguage(ttsLocale);
+      if (languageCode !== 'pa') {
+        const voice = pickEnglishVoice(cachedDeviceVoices, currentEnglishAccent, currentVoiceGender);
+        if (voice) {
+          await Tts.setDefaultVoice(voice.id);
+        }
+      }
       // TEMP DIAGNOSTIC: this embedded/neural Punjabi voice
       // (pa-in-x-pac-lstm-embedded) may not tolerate pitch/rate shifting on
       // this emulator, so use the engine's natural defaults for now.
@@ -2269,6 +2336,29 @@ const TranslationAppMobile = (): JSX.Element => {
                 <Icon name="person" size={16} color={theme.accent} style={styles.iconInline} />
                 <Text style={styles.voiceOptionText}>{T.malePremium}</Text>
               </TouchableOpacity>
+            </View>
+
+            <View style={styles.voiceSelector}>
+              <View style={styles.sectionTitleRow}>
+                <Icon name="public" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.englishAccentTitle}</Text>
+              </View>
+              <Text style={styles.settingHint}>{T.englishAccentHint}</Text>
+              {ENGLISH_ACCENTS.map(accent => {
+                const available = voicesForAccent(deviceVoices, accent).length > 0;
+                return (
+                  <TouchableOpacity
+                    key={accent}
+                    style={[styles.voiceOption, englishAccent === accent && styles.voiceOptionSelected]}
+                    onPress={() => chooseEnglishAccent(accent)}>
+                    <Icon name="language" size={16} color={theme.accent} style={styles.iconInline} />
+                    <Text style={styles.voiceOptionText}>
+                      {T.accentNames[accent]}
+                      {available ? '' : ` ${T.notOnDevice}`}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             <View style={styles.testSection}>

@@ -91,9 +91,16 @@ class TtsWeb {
     // Nothing to initialize on web - speechSynthesis is ready synchronously.
   }
 
-  async voices(): Promise<SpeechSynthesisVoice[]> {
-    return this.loadedVoices();
+  async voices(): Promise<Array<{id: string; name: string; language: string}>> {
+    const list = await this.loadedVoices();
+    return list.map(v => ({id: v.voiceURI, name: v.name, language: v.lang.replace('_', '-')}));
   }
+
+  async setDefaultVoice(id: string): Promise<void> {
+    this.voiceId = id;
+  }
+
+  private voiceId: string | null = null;
 
   // getVoices() returns [] until the browser has asynchronously loaded its
   // voice list (fired via the 'voiceschanged' event) - calling speak()
@@ -221,9 +228,12 @@ class TtsWeb {
     if (generation !== this.generation) {
       return;
     }
+    const langPrefix = this.language.slice(0, 2).toLowerCase();
+    const chosen = voices.find(v => v.voiceURI === this.voiceId && v.lang.toLowerCase().startsWith(langPrefix));
     const match =
+      chosen ??
       voices.find(v => v.lang.toLowerCase() === this.language.toLowerCase()) ??
-      voices.find(v => v.lang.toLowerCase().startsWith(this.language.slice(0, 2).toLowerCase()));
+      voices.find(v => v.lang.toLowerCase().startsWith(langPrefix));
     if (!match && this.language.toLowerCase().startsWith('pa')) {
       const played = await this.speakViaBackend(text, 'pa');
       if (played || generation !== this.generation) {
