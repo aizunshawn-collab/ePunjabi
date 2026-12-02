@@ -2632,7 +2632,7 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   flexSpacer: {
-    flex: 1,
+    flex: 0.35,
   },
   audioControl: {
     flexDirection: 'row',
@@ -2710,7 +2710,7 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     backgroundColor: theme.danger,
   },
   voiceHint: {
-    marginTop: 14,
+    marginTop: 22,
     fontSize: 12,
     color: theme.textSecondary,
     textAlign: 'center',
@@ -2763,7 +2763,7 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 24,
+    marginTop: 34,
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 20,
@@ -2815,7 +2815,8 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     backgroundColor: theme.surface,
     padding: 15,
     borderRadius: 14,
-    marginVertical: 10,
+    marginTop: 36,
+    marginBottom: 10,
     elevation: 2,
     borderWidth: 1,
     borderColor: theme.border,
