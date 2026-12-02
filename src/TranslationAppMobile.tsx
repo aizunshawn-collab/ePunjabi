@@ -72,16 +72,6 @@ const normalizeBackendUrl = (url: string): string => {
   return isLocalDevHost ? trimmed : `https://${trimmed.slice('http://'.length)}`;
 };
 
-const persistBackendUrl = async (url: string): Promise<void> => {
-  currentBackendUrl = normalizeBackendUrl(url);
-  try {
-    await AsyncStorage.setItem(BACKEND_URL_STORAGE_KEY, currentBackendUrl);
-  } catch {
-    // Non-fatal: the URL still takes effect for this session even if it
-    // can't be persisted for next launch.
-  }
-};
-
 const loadPersistedBackendUrl = async (): Promise<string> => {
   try {
     const stored = await AsyncStorage.getItem(BACKEND_URL_STORAGE_KEY);
@@ -106,15 +96,6 @@ const BACKEND_API_KEY_STORAGE_KEY = 'ai_backend_api_key';
 let currentApiKey = '';
 
 const getApiKey = (): string => currentApiKey;
-
-const persistApiKey = async (key: string): Promise<void> => {
-  currentApiKey = key;
-  try {
-    await AsyncStorage.setItem(BACKEND_API_KEY_STORAGE_KEY, key);
-  } catch {
-    // Non-fatal, same as persistBackendUrl above.
-  }
-};
 
 const loadPersistedApiKey = async (): Promise<string> => {
   try {
@@ -635,7 +616,7 @@ interface UiStrings {
   menuHeader: string;
   menuHome: string;
   menuSettings: string;
-  menuAbout: string;
+  menuHistory: string;
   ready: string;
   listening: string;
   inputting: string;
@@ -692,20 +673,9 @@ interface UiStrings {
   genderHint: string;
   genderMale: string;
   genderFemale: string;
-  serverSectionTitle: string;
-  serverHint: string;
-  serverPlaceholder: string;
-  apiKeyPlaceholder: string;
-  serverSaveButton: string;
-  serverTestingStatus: string;
-  serverConnectedStatus: string;
-  serverUnreachableStatus: string;
-  featuresTitle: string;
-  feature1: string;
-  feature2: string;
-  feature3: string;
-  feature4: string;
-  feature5: string;
+  historyTitle: string;
+  historyEmpty: string;
+  clearHistory: string;
   translating: (src: string, tgt: string) => string;
   speaking: (tgt: string) => string;
   translationCompleteMsg: (tgt: string) => string;
@@ -751,7 +721,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     menuHeader: 'Menu',
     menuHome: 'Translate',
     menuSettings: 'Voice Settings & Test',
-    menuAbout: 'App Features',
+    menuHistory: 'History',
     ready: 'Ready for voice translation',
     listening: 'Listening...',
     inputting: 'Inputting...',
@@ -810,21 +780,9 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
       'Punjabi verb forms change based on the speaker\'s gender (e.g. "I am tired" / "I forgot"). Pick yours so these phrases translate correctly - this only affects English-to-Punjabi translation.',
     genderMale: 'Male',
     genderFemale: 'Female',
-    serverSectionTitle: 'Translation Server Address',
-    serverHint:
-      'This app needs the AI translation server running on a computer (see ai_backend_server.py). On a real phone, enter that computer\'s LAN IP address and make sure the phone is on the same Wi-Fi network, e.g. http://192.168.1.50:5000',
-    serverPlaceholder: 'http://192.168.1.50:5000',
-    apiKeyPlaceholder: 'API key (leave blank if server has none)',
-    serverSaveButton: 'Save & Test Connection',
-    serverTestingStatus: 'Testing connection...',
-    serverConnectedStatus: 'Connected to translation server',
-    serverUnreachableStatus: 'Could not reach server at this address',
-    featuresTitle: 'App Features',
-    feature1: 'Voice recognition in English',
-    feature2: 'Real-time translation to Punjabi',
-    feature3: 'Authentic Punjabi pronunciation',
-    feature4: 'Native Android app experience',
-    feature5: 'Secure Google Cloud integration',
+    historyTitle: 'Translation History',
+    historyEmpty: 'Your translations will appear here.',
+    clearHistory: 'Clear History',
     translating: (src, tgt) => `Translating ${src} → ${tgt}...`,
     speaking: tgt => `Speaking ${tgt}...`,
     translationCompleteMsg: tgt => `${tgt} translation complete!`,
@@ -868,7 +826,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     menuHeader: 'ਮੀਨੂ',
     menuHome: 'ਅਨੁਵਾਦ ਕਰੋ',
     menuSettings: 'ਆਵਾਜ਼ ਸੈਟਿੰਗਾਂ ਅਤੇ ਟੈਸਟ',
-    menuAbout: 'ਐਪ ਵਿਸ਼ੇਸ਼ਤਾਵਾਂ',
+    menuHistory: 'ਇਤਿਹਾਸ',
     ready: 'ਵੌਇਸ ਅਨੁਵਾਦ ਲਈ ਤਿਆਰ',
     listening: 'ਸੁਣ ਰਿਹਾ ਹੈ...',
     inputting: 'ਦਰਜ ਹੋ ਰਿਹਾ ਹੈ...',
@@ -927,21 +885,9 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
       'ਪੰਜਾਬੀ ਕਿਰਿਆ ਰੂਪ ਬੋਲਣ ਵਾਲੇ ਦੇ ਲਿੰਗ ਤੇ ਨਿਰਭਰ ਕਰਦੇ ਹਨ (ਜਿਵੇਂ "ਮੈਂ ਥੱਕ ਗਿਆ/ਗਈ")। ਆਪਣਾ ਚੁਣੋ ਤਾਂ ਜੋ ਇਹ ਵਾਕ ਸਹੀ ਅਨੁਵਾਦ ਹੋਣ - ਇਹ ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਤੋਂ ਪੰਜਾਬੀ ਅਨੁਵਾਦ ਤੇ ਅਸਰ ਪਾਉਂਦਾ ਹੈ।',
     genderMale: 'ਮਰਦ',
     genderFemale: 'ਔਰਤ',
-    serverSectionTitle: 'ਅਨੁਵਾਦ ਸਰਵਰ ਪਤਾ',
-    serverHint:
-      'ਇਸ ਐਪ ਨੂੰ ਕਿਸੇ ਕੰਪਿਊਟਰ ਤੇ ਚੱਲ ਰਹੇ AI ਅਨੁਵਾਦ ਸਰਵਰ ਦੀ ਲੋੜ ਹੈ (ai_backend_server.py ਦੇਖੋ)। ਅਸਲੀ ਫ਼ੋਨ ਤੇ, ਉਸ ਕੰਪਿਊਟਰ ਦਾ LAN IP ਪਤਾ ਦਰਜ ਕਰੋ ਅਤੇ ਯਕੀਨੀ ਬਣਾਓ ਕਿ ਫ਼ੋਨ ਉਸੇ ਵਾਈ-ਫਾਈ ਨੈੱਟਵਰਕ ਤੇ ਹੈ, ਜਿਵੇਂ http://192.168.1.50:5000',
-    serverPlaceholder: 'http://192.168.1.50:5000',
-    apiKeyPlaceholder: 'API ਕੁੰਜੀ (ਜੇ ਸਰਵਰ ਤੇ ਕੋਈ ਨਹੀਂ ਹੈ ਤਾਂ ਖਾਲੀ ਛੱਡੋ)',
-    serverSaveButton: 'ਸੰਭਾਲੋ ਅਤੇ ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ',
-    serverTestingStatus: 'ਕਨੈਕਸ਼ਨ ਦੀ ਜਾਂਚ ਹੋ ਰਹੀ ਹੈ...',
-    serverConnectedStatus: 'ਅਨੁਵਾਦ ਸਰਵਰ ਨਾਲ ਕਨੈਕਟ ਹੋ ਗਿਆ',
-    serverUnreachableStatus: 'ਇਸ ਪਤੇ ਤੇ ਸਰਵਰ ਤੱਕ ਪਹੁੰਚ ਨਹੀਂ ਹੋ ਸਕੀ',
-    featuresTitle: 'ਐਪ ਵਿਸ਼ੇਸ਼ਤਾਵਾਂ',
-    feature1: 'ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਆਵਾਜ਼ ਦੀ ਪਛਾਣ',
-    feature2: 'ਪੰਜਾਬੀ ਵਿੱਚ ਰੀਅਲ-ਟਾਈਮ ਅਨੁਵਾਦ',
-    feature3: 'ਅਸਲ ਪੰਜਾਬੀ ਉਚਾਰਨ',
-    feature4: 'ਨੇਟਿਵ ਐਂਡਰਾਇਡ ਐਪ ਅਨੁਭਵ',
-    feature5: 'ਸੁਰੱਖਿਅਤ ਗੂਗਲ ਕਲਾਉਡ ਏਕੀਕਰਨ',
+    historyTitle: 'ਅਨੁਵਾਦ ਇਤਿਹਾਸ',
+    historyEmpty: 'ਤੁਹਾਡੇ ਅਨੁਵਾਦ ਇੱਥੇ ਦਿਖਾਈ ਦੇਣਗੇ।',
+    clearHistory: 'ਇਤਿਹਾਸ ਮਿਟਾਓ',
     translating: (src, tgt) => `${src} ਤੋਂ ${tgt} ਵਿੱਚ ਅਨੁਵਾਦ ਹੋ ਰਿਹਾ ਹੈ...`,
     speaking: tgt => `${tgt} ਬੋਲ ਰਿਹਾ ਹੈ...`,
     translationCompleteMsg: tgt => `${tgt} ਅਨੁਵਾਦ ਪੂਰਾ ਹੋ ਗਿਆ!`,
@@ -980,8 +926,16 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
   },
 };
 
-// Feature icons shown on the About screen, parallel to feature1..feature5.
-const FEATURE_ICONS = ['mic', 'translate', 'record-voice-over', 'smartphone', 'lock'];
+interface HistoryEntry {
+  source: string;
+  translation: string;
+  targetLang: 'en' | 'pa';
+  time: number;
+}
+
+// Kept on the device only (localStorage on web).
+const HISTORY_STORAGE_KEY = 'translation_history';
+const HISTORY_MAX_ENTRIES = 100;
 
 // ---- Theme (light/dark) -----------------------------------------------
 // A small token palette instead of hardcoded hex values throughout the
@@ -1064,11 +1018,9 @@ const TranslationAppMobile = (): JSX.Element => {
   const [sttLanguageMode, setSttLanguageMode] = useState<'auto' | 'en-US' | 'pa-IN'>('auto');
   const [speakerGender, setSpeakerGender] = useState<'m' | 'f'>('m');
   const [menuVisible, setMenuVisible] = useState(false);
-  const [activeScreen, setActiveScreen] = useState<'home' | 'settings' | 'about'>('home');
+  const [activeScreen, setActiveScreen] = useState<'home' | 'settings' | 'history'>('home');
   const [uiLanguage, setUiLanguage] = useState<UiLang>('en');
-  const [serverUrlDraft, setServerUrlDraft] = useState(DEFAULT_BACKEND_URL);
-  const [apiKeyDraft, setApiKeyDraft] = useState('');
-  const [serverStatus, setServerStatus] = useState<'idle' | 'testing' | 'connected' | 'unreachable'>('idle');
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [feedbackState, setFeedbackState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [isScanningPhoto, setIsScanningPhoto] = useState(false);
   const [isProcessingDocument, setIsProcessingDocument] = useState(false);
@@ -1118,7 +1070,27 @@ const TranslationAppMobile = (): JSX.Element => {
       .catch(() => {
         // Fall back to the light-theme default set above.
       });
+    AsyncStorage.getItem(HISTORY_STORAGE_KEY)
+      .then(stored => {
+        if (stored) {
+          setHistory(JSON.parse(stored));
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const saveHistory = (entries: HistoryEntry[]) => {
+    setHistory(entries);
+    AsyncStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(entries)).catch(() => {});
+  };
+
+  const addToHistory = (entry: HistoryEntry) => {
+    setHistory(prev => {
+      const next = [entry, ...prev].slice(0, HISTORY_MAX_ENTRIES);
+      AsyncStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
 
   const LANGUAGE_NAMES = LANGUAGE_NAME_MAP[uiLanguage];
   const T = UI_STRINGS[uiLanguage];
@@ -1136,7 +1108,7 @@ const TranslationAppMobile = (): JSX.Element => {
   const menuItems: {key: typeof activeScreen; label: string; icon: string}[] = [
     {key: 'home', label: T.menuHome, icon: 'translate'},
     {key: 'settings', label: T.menuSettings, icon: 'tune'},
-    {key: 'about', label: T.menuAbout, icon: 'auto-awesome'},
+    {key: 'history', label: T.menuHistory, icon: 'history'},
   ];
 
   const navigateTo = (screen: typeof activeScreen) => {
@@ -1149,14 +1121,8 @@ const TranslationAppMobile = (): JSX.Element => {
     initializeVoice();
     initializeTts();
 
-    loadPersistedBackendUrl().then(async url => {
-      warmUpBackend();
-      setServerUrlDraft(url);
-      setServerStatus('testing');
-      const reachable = await isBackendReachable();
-      setServerStatus(reachable ? 'connected' : 'unreachable');
-    });
-    loadPersistedApiKey().then(setApiKeyDraft);
+    loadPersistedBackendUrl().then(warmUpBackend);
+    loadPersistedApiKey();
 
     return () => {
       Voice.destroy().then(Voice.removeAllListeners);
@@ -1166,18 +1132,7 @@ const TranslationAppMobile = (): JSX.Element => {
     };
   }, []);
 
-  const handleSaveServerUrl = async () => {
-    const trimmed = serverUrlDraft.trim().replace(/\/+$/, '');
-    if (!trimmed) {
-      return;
-    }
-    await persistBackendUrl(trimmed);
-    setServerUrlDraft(getBackendUrl());
-    await persistApiKey(apiKeyDraft.trim());
-    setServerStatus('testing');
-    const reachable = await isBackendReachable();
-    setServerStatus(reachable ? 'connected' : 'unreachable');
-  };
+
 
   const initializeTts = () => {
     Tts.setDefaultLanguage('pa-IN').catch(() => {
@@ -1785,6 +1740,7 @@ const TranslationAppMobile = (): JSX.Element => {
         }
       }
       const translated = translatedPieces.join(' ');
+      addToHistory({source: text, translation: translated, targetLang, time: Date.now()});
 
       // A flagged numeral takes priority - it's a more specific, more
       // reliable signal (see punjabi_numerals.py's detect_unreliable_numeral)
@@ -2188,72 +2144,6 @@ const TranslationAppMobile = (): JSX.Element => {
           <>
             <View style={styles.voiceSelector}>
               <View style={styles.sectionTitleRow}>
-                <Icon name="dns" size={16} color={theme.textSecondary} style={styles.iconInline} />
-                <Text style={styles.sectionTitle}>{T.serverSectionTitle}</Text>
-              </View>
-              <Text style={styles.settingHint}>{T.serverHint}</Text>
-              <TextInput
-                style={styles.serverInput}
-                placeholder={T.serverPlaceholder}
-                placeholderTextColor={theme.textSecondary}
-                value={serverUrlDraft}
-                onChangeText={setServerUrlDraft}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-              />
-              <TextInput
-                style={styles.serverInput}
-                placeholder={T.apiKeyPlaceholder}
-                placeholderTextColor={theme.textSecondary}
-                value={apiKeyDraft}
-                onChangeText={setApiKeyDraft}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-              />
-              <TouchableOpacity style={styles.serverSaveButton} onPress={handleSaveServerUrl}>
-                <Icon name="save" size={16} color="#ffffff" style={styles.iconInline} />
-                <Text style={styles.serverSaveButtonText}>{T.serverSaveButton}</Text>
-              </TouchableOpacity>
-              {serverStatus !== 'idle' && (
-                <View style={styles.serverStatusRow}>
-                  <Icon
-                    name={
-                      serverStatus === 'testing'
-                        ? 'sync'
-                        : serverStatus === 'connected'
-                          ? 'check-circle'
-                          : 'error-outline'
-                    }
-                    size={14}
-                    color={
-                      serverStatus === 'connected'
-                        ? theme.success
-                        : serverStatus === 'unreachable'
-                          ? theme.danger
-                          : theme.textSecondary
-                    }
-                    style={styles.iconInline}
-                  />
-                  <Text
-                    style={[
-                      styles.serverStatusText,
-                      serverStatus === 'connected' && styles.serverStatusConnected,
-                      serverStatus === 'unreachable' && styles.serverStatusUnreachable,
-                    ]}>
-                    {serverStatus === 'testing'
-                      ? T.serverTestingStatus
-                      : serverStatus === 'connected'
-                        ? T.serverConnectedStatus
-                        : T.serverUnreachableStatus}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.voiceSelector}>
-              <View style={styles.sectionTitleRow}>
                 <Icon name="record-voice-over" size={16} color={theme.textSecondary} style={styles.iconInline} />
                 <Text style={styles.sectionTitle}>{T.sttSectionTitle}</Text>
               </View>
@@ -2343,18 +2233,38 @@ const TranslationAppMobile = (): JSX.Element => {
           </>
         )}
 
-        {activeScreen === 'about' && (
+        {activeScreen === 'history' && (
           <View style={styles.features}>
             <View style={styles.sectionTitleRow}>
-              <Icon name="auto-awesome" size={16} color={theme.textSecondary} style={styles.iconInline} />
-              <Text style={styles.sectionTitle}>{T.featuresTitle}</Text>
+              <Icon name="history" size={16} color={theme.textSecondary} style={styles.iconInline} />
+              <Text style={styles.sectionTitle}>{T.historyTitle}</Text>
             </View>
-            {[T.feature1, T.feature2, T.feature3, T.feature4, T.feature5].map((feature, index) => (
-              <View key={index} style={styles.featureRow}>
-                <Icon name={FEATURE_ICONS[index]} size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.featureItem}>{feature}</Text>
+            {history.length === 0 && <Text style={styles.settingHint}>{T.historyEmpty}</Text>}
+            {history.map(entry => (
+              <View key={entry.time} style={styles.featureRow}>
+                <View style={styles.historyText}>
+                  <Text style={styles.historySource}>{entry.source}</Text>
+                  <Text style={styles.featureItem}>{entry.translation}</Text>
+                  <Text style={styles.historyTime}>{new Date(entry.time).toLocaleString()}</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.historyPlay}
+                  accessibilityLabel={T.replayButton}
+                  onPress={() => {
+                    stopAllSpeech();
+                    primeWebAudio();
+                    speakTranslation(entry.translation, entry.targetLang);
+                  }}>
+                  <Icon name="volume-up" size={22} color={theme.accent} />
+                </TouchableOpacity>
               </View>
             ))}
+            {history.length > 0 && (
+              <TouchableOpacity style={styles.historyClear} onPress={() => saveHistory([])}>
+                <Icon name="delete-outline" size={16} color={theme.danger} style={styles.iconInline} />
+                <Text style={styles.historyClearText}>{T.clearHistory}</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </ScrollView>
@@ -2863,54 +2773,6 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     fontSize: 14,
     color: theme.textPrimary,
   },
-  serverInput: {
-    width: '100%',
-    backgroundColor: theme.surfaceAlt,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: theme.border,
-    padding: 10,
-    fontSize: 14,
-    color: theme.textPrimary,
-    marginBottom: 10,
-  },
-  serverSaveButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.accent,
-    paddingVertical: 12,
-    borderRadius: 10,
-    shadowColor: theme.accent,
-    shadowOffset: {width: 0, height: 4},
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  serverSaveButtonText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  serverStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 10,
-  },
-  serverStatusText: {
-    fontSize: 13,
-    color: theme.textSecondary,
-    textAlign: 'center',
-  },
-  serverStatusConnected: {
-    color: theme.success,
-    fontWeight: '600',
-  },
-  serverStatusUnreachable: {
-    color: theme.danger,
-    fontWeight: '600',
-  },
   testSection: {
     backgroundColor: theme.surface,
     padding: 15,
@@ -2962,6 +2824,35 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     fontSize: 14,
     color: theme.textPrimary,
     flexShrink: 1,
+  },
+  historyText: {
+    flex: 1,
+  },
+  historySource: {
+    fontSize: 13,
+    color: theme.textSecondary,
+    marginBottom: 2,
+  },
+  historyTime: {
+    fontSize: 11,
+    color: theme.textSecondary,
+    marginTop: 2,
+  },
+  historyPlay: {
+    padding: 8,
+    marginLeft: 8,
+  },
+  historyClear: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
+    paddingVertical: 8,
+  },
+  historyClearText: {
+    color: theme.danger,
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
 
