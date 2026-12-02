@@ -827,8 +827,8 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     testEnglishVoiceTitle: 'Test English Voice',
     customVoiceTitle: 'Type Your Own Words',
     customVoicePlaceholder: 'Type what you want the voice to say...',
-    speakEnglishVoice: 'Say it in the English voice',
-    speakPunjabiVoice: 'Say it in the Punjabi voice',
+    speakEnglishVoice: 'English Voice',
+    speakPunjabiVoice: 'Punjabi Voice',
     deleteEntry: 'Delete',
     genderSectionTitle: 'Speaker Gender (for English→Punjabi)',
     genderHint:
@@ -943,8 +943,8 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     testEnglishVoiceTitle: 'ਅੰਗਰੇਜ਼ੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
     customVoiceTitle: 'ਆਪਣੇ ਸ਼ਬਦ ਲਿਖੋ',
     customVoicePlaceholder: 'ਲਿਖੋ ਕਿ ਆਵਾਜ਼ ਕੀ ਬੋਲੇ...',
-    speakEnglishVoice: 'ਅੰਗਰੇਜ਼ੀ ਆਵਾਜ਼ ਵਿੱਚ ਸੁਣੋ',
-    speakPunjabiVoice: 'ਪੰਜਾਬੀ ਆਵਾਜ਼ ਵਿੱਚ ਸੁਣੋ',
+    speakEnglishVoice: 'ਅੰਗਰੇਜ਼ੀ ਆਵਾਜ਼',
+    speakPunjabiVoice: 'ਪੰਜਾਬੀ ਆਵਾਜ਼',
     deleteEntry: 'ਮਿਟਾਓ',
     genderSectionTitle: 'ਬੋਲਣ ਵਾਲੇ ਦਾ ਲਿੰਗ (ਅੰਗਰੇਜ਼ੀ→ਪੰਜਾਬੀ ਲਈ)',
     genderHint:
