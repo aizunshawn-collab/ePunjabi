@@ -706,6 +706,7 @@ interface UiStrings {
   englishAccentHint: string;
   accentNames: Record<EnglishAccent, string>;
   selectAccent: string;
+  accentLabel: (name: string) => string;
   darkModeTitle: string;
   darkModeOn: string;
   darkModeOff: string;
@@ -827,6 +828,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
       "English uses your device's own voice when it has one for the chosen accent and male/female voice (instant). Otherwise a high-quality online voice is used.",
     accentNames: {'en-US': 'American', 'en-GB': 'British', 'en-AU': 'Australian', 'en-CA': 'Canadian'},
     selectAccent: 'Select Accent',
+    accentLabel: name => `${name} Accent`,
     darkModeTitle: 'Dark Mode',
     darkModeOn: 'On',
     darkModeOff: 'Off',
@@ -947,6 +949,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
       'ਜੇ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਕੋਲ ਚੁਣੇ ਲਹਿਜੇ ਅਤੇ ਮਰਦ/ਔਰਤ ਲਈ ਆਪਣੀ ਆਵਾਜ਼ ਹੈ ਤਾਂ ਅੰਗਰੇਜ਼ੀ ਉਸ ਨਾਲ ਬੋਲੀ ਜਾਂਦੀ ਹੈ (ਤੁਰੰਤ)। ਨਹੀਂ ਤਾਂ ਇੱਕ ਉੱਚ-ਗੁਣਵੱਤਾ ਵਾਲੀ ਔਨਲਾਈਨ ਆਵਾਜ਼ ਵਰਤੀ ਜਾਂਦੀ ਹੈ।',
     accentNames: {'en-US': 'ਅਮਰੀਕੀ', 'en-GB': 'ਬ੍ਰਿਟਿਸ਼', 'en-AU': 'ਆਸਟ੍ਰੇਲੀਅਨ', 'en-CA': 'ਕੈਨੇਡੀਅਨ'},
     selectAccent: 'ਲਹਿਜਾ ਚੁਣੋ',
+    accentLabel: name => `${name} ਲਹਿਜਾ`,
     darkModeTitle: 'ਡਾਰਕ ਮੋਡ',
     darkModeOn: 'ਚਾਲੂ',
     darkModeOff: 'ਬੰਦ',
@@ -1094,6 +1097,7 @@ const TranslationAppMobile = (): JSX.Element => {
   const [selectedVoice, setSelectedVoice] = useState('pa-IN-Wavenet-A');
   const [englishAccent, setEnglishAccent] = useState<EnglishAccent>('en-US');
   const [accentPickerVisible, setAccentPickerVisible] = useState(false);
+  const [accentChosen, setAccentChosen] = useState(false);
   const [customVoiceText, setCustomVoiceText] = useState('');
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
   const [typedText, setTypedText] = useState('');
@@ -1182,6 +1186,7 @@ const TranslationAppMobile = (): JSX.Element => {
         if (stored && ENGLISH_ACCENTS.includes(stored as EnglishAccent)) {
           currentEnglishAccent = stored as EnglishAccent;
           setEnglishAccent(stored as EnglishAccent);
+          setAccentChosen(true);
         }
       })
       .catch(() => {});
@@ -1190,6 +1195,7 @@ const TranslationAppMobile = (): JSX.Element => {
   const chooseEnglishAccent = (accent: EnglishAccent) => {
     currentEnglishAccent = accent;
     setEnglishAccent(accent);
+    setAccentChosen(true);
     AsyncStorage.setItem(ENGLISH_ACCENT_STORAGE_KEY, accent).catch(() => {});
   };
 
@@ -2301,20 +2307,29 @@ const TranslationAppMobile = (): JSX.Element => {
           <>
             <View style={styles.voiceSelector}>
               <View style={styles.sectionTitleRow}>
-                <Icon name="dark-mode" size={16} color={theme.textSecondary} style={styles.iconInline} />
-                <Text style={styles.sectionTitle}>{T.darkModeTitle}</Text>
+                <Icon name="record-voice-over" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.sttSectionTitle}</Text>
               </View>
+              <Text style={styles.settingHint}>
+                {T.sttHint}
+              </Text>
               <TouchableOpacity
-                style={[styles.voiceOption, !isDarkMode && styles.voiceOptionSelected]}
-                onPress={() => setDarkMode(false)}>
-                <Icon name="light-mode" size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.voiceOptionText}>{T.darkModeOff}</Text>
+                style={[styles.voiceOption, sttLanguageMode === 'auto' && styles.voiceOptionSelected]}
+                onPress={() => setSttLanguageMode('auto')}>
+                <Icon name="shuffle" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.autoAdaptive}</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.voiceOption, isDarkMode && styles.voiceOptionSelected]}
-                onPress={() => setDarkMode(true)}>
-                <Icon name="dark-mode" size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.voiceOptionText}>{T.darkModeOn}</Text>
+                style={[styles.voiceOption, sttLanguageMode === 'en-US' && styles.voiceOptionSelected]}
+                onPress={() => setSttLanguageMode('en-US')}>
+                <Icon name="language" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.englishOnly}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.voiceOption, sttLanguageMode === 'pa-IN' && styles.voiceOptionSelected]}
+                onPress={() => setSttLanguageMode('pa-IN')}>
+                <Icon name="language" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.punjabiOnly}</Text>
               </TouchableOpacity>
             </View>
 
@@ -2339,29 +2354,20 @@ const TranslationAppMobile = (): JSX.Element => {
 
             <View style={styles.voiceSelector}>
               <View style={styles.sectionTitleRow}>
-                <Icon name="record-voice-over" size={16} color={theme.textSecondary} style={styles.iconInline} />
-                <Text style={styles.sectionTitle}>{T.sttSectionTitle}</Text>
+                <Icon name="dark-mode" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.darkModeTitle}</Text>
               </View>
-              <Text style={styles.settingHint}>
-                {T.sttHint}
-              </Text>
               <TouchableOpacity
-                style={[styles.voiceOption, sttLanguageMode === 'auto' && styles.voiceOptionSelected]}
-                onPress={() => setSttLanguageMode('auto')}>
-                <Icon name="shuffle" size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.voiceOptionText}>{T.autoAdaptive}</Text>
+                style={[styles.voiceOption, !isDarkMode && styles.voiceOptionSelected]}
+                onPress={() => setDarkMode(false)}>
+                <Icon name="light-mode" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.darkModeOff}</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.voiceOption, sttLanguageMode === 'en-US' && styles.voiceOptionSelected]}
-                onPress={() => setSttLanguageMode('en-US')}>
-                <Icon name="language" size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.voiceOptionText}>{T.englishOnly}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.voiceOption, sttLanguageMode === 'pa-IN' && styles.voiceOptionSelected]}
-                onPress={() => setSttLanguageMode('pa-IN')}>
-                <Icon name="language" size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.voiceOptionText}>{T.punjabiOnly}</Text>
+                style={[styles.voiceOption, isDarkMode && styles.voiceOptionSelected]}
+                onPress={() => setDarkMode(true)}>
+                <Icon name="dark-mode" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.darkModeOn}</Text>
               </TouchableOpacity>
             </View>
 
@@ -2462,8 +2468,14 @@ const TranslationAppMobile = (): JSX.Element => {
                 <Text style={styles.sectionTitle}>{T.testEnglishVoiceTitle}</Text>
               </View>
               <TouchableOpacity style={styles.voiceOption} onPress={() => setAccentPickerVisible(true)}>
-                <Icon name="public" size={16} color={theme.accent} style={styles.iconInline} />
-                <Text style={styles.voiceOptionText}>{T.selectAccent}</Text>
+                {accentChosen ? (
+                  <Image source={imageSource(ACCENT_FLAGS[englishAccent])} style={styles.accentFlag} />
+                ) : (
+                  <Icon name="public" size={16} color={theme.accent} style={styles.iconInline} />
+                )}
+                <Text style={styles.voiceOptionText}>
+                  {accentChosen ? T.accentLabel(T.accentNames[englishAccent]) : T.selectAccent}
+                </Text>
               </TouchableOpacity>
               <View style={styles.phrasesGrid}>
                 {testPhrases.map((phrase, index) => (
