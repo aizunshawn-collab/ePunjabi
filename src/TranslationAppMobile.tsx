@@ -205,7 +205,12 @@ type DeviceVoice = {id: string; name: string; language: string};
 
 // Devices don't report a voice's gender, so it is guessed from well-known voice names.
 const FEMALE_VOICE_NAMES = /female|zira|aria|jenny|libby|sonia|maisie|natasha|annette|clara|samantha|karen|moira|tessa|victoria|susan|hazel|serena|kate|catherine|allison|ava|emma|michelle|joanna|nicky|fiona|martha|heera|neerja|linda|heather/i;
-const MALE_VOICE_NAMES = /\bmale|david|mark|guy|ryan|william|liam|daniel|alex\b|fred|george|james|thomas|arthur|oliver|aaron|gordon|nathan|christopher|eric|brian|andrew|roger|lee\b|richard|ravi|prabhat|duncan|darren|ken\b|tom\b/i;
+const MALE_VOICE_NAMES = /\bmale|david|mark|guy|ryan|william|liam|daniel|alex\b|aaron|evan|reed|eddy|rocko|george|james|thomas|arthur|oliver|gordon|nathan|christopher|eric|brian|andrew|roger|lee\b|richard|ravi|prabhat|duncan|darren|ken\b|tom\b/i;
+// Joke/legacy voices on Apple devices (e.g. Fred, Zarvox) - never picked.
+const NOVELTY_VOICE_NAMES = /fred|albert|ralph|junior|grandpa|grandma|zarvox|trinoids|whisper|bad news|good news|bahh|bells|boing|bubbles|cellos|jester|organ|superstar|wobble/i;
+const HIGH_QUALITY_VOICE = /enhanced|premium|natural|neural|online/i;
+// Earlier names are preferred when a device has several voices of the same accent and gender.
+const PREFERRED_VOICE_ORDER = ['evan', 'nathan', 'tom', 'reed', 'eddy', 'guy', 'christopher', 'eric', 'andrew', 'brian', 'mark', 'rocko', 'aaron', 'david'];
 
 const guessVoiceGender = (name: string): 'f' | 'm' | null =>
   FEMALE_VOICE_NAMES.test(name) ? 'f' : MALE_VOICE_NAMES.test(name) ? 'm' : null;
@@ -213,8 +218,16 @@ const guessVoiceGender = (name: string): 'f' | 'm' | null =>
 const voicesForAccent = (voices: DeviceVoice[], accent: EnglishAccent): DeviceVoice[] =>
   voices.filter(v => v.language.replace('_', '-').toLowerCase() === accent.toLowerCase());
 
-const pickEnglishVoice = (voices: DeviceVoice[], accent: EnglishAccent, gender: 'f' | 'm'): DeviceVoice | undefined =>
-  voicesForAccent(voices, accent).find(v => guessVoiceGender(v.name) === gender);
+const pickEnglishVoice = (voices: DeviceVoice[], accent: EnglishAccent, gender: 'f' | 'm'): DeviceVoice | undefined => {
+  const matches = voicesForAccent(voices, accent).filter(
+    v => guessVoiceGender(v.name) === gender && !NOVELTY_VOICE_NAMES.test(v.name),
+  );
+  const rank = (v: DeviceVoice) => {
+    const preferred = PREFERRED_VOICE_ORDER.findIndex(name => v.name.toLowerCase().includes(name));
+    return (HIGH_QUALITY_VOICE.test(v.name) ? 0 : 1000) + (preferred === -1 ? 500 : preferred);
+  };
+  return [...matches].sort((a, b) => rank(a) - rank(b))[0];
+};
 
 let cachedDeviceVoices: DeviceVoice[] = [];
 const loadDeviceVoices = async (): Promise<DeviceVoice[]> => {
@@ -1987,6 +2000,14 @@ const TranslationAppMobile = (): JSX.Element => {
     {punjabi: 'ਤੁਸੀ ਕਿਵੇਂ ਹੋ?', english: 'How are you?'},
     {punjabi: 'ਧੰਨਵਾਦ ਜੀ', english: 'Thank you'},
     {punjabi: 'ਮੈਂ ਠੀਕ ਹਾਂ', english: 'I am fine'},
+    {punjabi: 'ਸ਼ੁਭ ਸਵੇਰ', english: 'Good morning'},
+    {punjabi: 'ਸ਼ੁਭ ਰਾਤ', english: 'Good night'},
+    {punjabi: 'ਜੀ ਆਇਆਂ ਨੂੰ', english: 'Welcome'},
+    {punjabi: 'ਤੁਹਾਡਾ ਨਾਮ ਕੀ ਹੈ?', english: 'What is your name?'},
+    {punjabi: 'ਤੁਹਾਨੂੰ ਮਿਲ ਕੇ ਖੁਸ਼ੀ ਹੋਈ', english: 'Nice to meet you'},
+    {punjabi: 'ਇਹ ਕਿੰਨੇ ਦਾ ਹੈ?', english: 'How much does this cost?'},
+    {punjabi: 'ਬਾਥਰੂਮ ਕਿੱਥੇ ਹੈ?', english: 'Where is the bathroom?'},
+    {punjabi: 'ਫਿਰ ਮਿਲਾਂਗੇ', english: 'See you later'},
   ];
 
   return (
@@ -2448,23 +2469,6 @@ const TranslationAppMobile = (): JSX.Element => {
             <View style={styles.testSection}>
               <View style={styles.sectionTitleRow}>
                 <Icon name="science" size={16} color={theme.textSecondary} style={styles.iconInline} />
-                <Text style={styles.sectionTitle}>{T.testVoiceTitle}</Text>
-              </View>
-              <View style={styles.phrasesGrid}>
-                {testPhrases.map((phrase, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={styles.phraseButton}
-                    onPress={() => speakTest(phrase.punjabi, 'pa')}>
-                    <Text style={styles.phraseText}>{phrase.punjabi}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            <View style={styles.testSection}>
-              <View style={styles.sectionTitleRow}>
-                <Icon name="science" size={16} color={theme.textSecondary} style={styles.iconInline} />
                 <Text style={styles.sectionTitle}>{T.testEnglishVoiceTitle}</Text>
               </View>
               <TouchableOpacity style={styles.voiceOption} onPress={() => setAccentPickerVisible(true)}>
@@ -2484,6 +2488,23 @@ const TranslationAppMobile = (): JSX.Element => {
                     style={styles.phraseButton}
                     onPress={() => speakTest(phrase.english, 'en')}>
                     <Text style={styles.phraseText}>{phrase.english}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.testSection}>
+              <View style={styles.sectionTitleRow}>
+                <Icon name="science" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.testVoiceTitle}</Text>
+              </View>
+              <View style={styles.phrasesGrid}>
+                {testPhrases.map((phrase, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={styles.phraseButton}
+                    onPress={() => speakTest(phrase.punjabi, 'pa')}>
+                    <Text style={styles.phraseText}>{phrase.punjabi}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
