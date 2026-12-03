@@ -719,6 +719,7 @@ interface UiStrings {
   englishAccentHint: string;
   accentNames: Record<EnglishAccent, string>;
   selectAccent: string;
+  presetPhrases: string;
   accentLabel: (name: string) => string;
   darkModeTitle: string;
   darkModeOn: string;
@@ -841,6 +842,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
       "English uses your device's own voice when it has one for the chosen accent and male/female voice (instant). Otherwise a high-quality online voice is used.",
     accentNames: {'en-US': 'American', 'en-GB': 'British', 'en-AU': 'Australian', 'en-CA': 'Canadian'},
     selectAccent: 'Select Accent',
+    presetPhrases: 'Preset Phrases',
     accentLabel: name => `${name} Accent`,
     darkModeTitle: 'Dark Mode',
     darkModeOn: 'On',
@@ -962,6 +964,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
       'ਜੇ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਕੋਲ ਚੁਣੇ ਲਹਿਜੇ ਅਤੇ ਮਰਦ/ਔਰਤ ਲਈ ਆਪਣੀ ਆਵਾਜ਼ ਹੈ ਤਾਂ ਅੰਗਰੇਜ਼ੀ ਉਸ ਨਾਲ ਬੋਲੀ ਜਾਂਦੀ ਹੈ (ਤੁਰੰਤ)। ਨਹੀਂ ਤਾਂ ਇੱਕ ਉੱਚ-ਗੁਣਵੱਤਾ ਵਾਲੀ ਔਨਲਾਈਨ ਆਵਾਜ਼ ਵਰਤੀ ਜਾਂਦੀ ਹੈ।',
     accentNames: {'en-US': 'ਅਮਰੀਕੀ', 'en-GB': 'ਬ੍ਰਿਟਿਸ਼', 'en-AU': 'ਆਸਟ੍ਰੇਲੀਅਨ', 'en-CA': 'ਕੈਨੇਡੀਅਨ'},
     selectAccent: 'ਲਹਿਜਾ ਚੁਣੋ',
+    presetPhrases: 'ਤਿਆਰ ਵਾਕ',
     accentLabel: name => `${name} ਲਹਿਜਾ`,
     darkModeTitle: 'ਡਾਰਕ ਮੋਡ',
     darkModeOn: 'ਚਾਲੂ',
@@ -1111,6 +1114,8 @@ const TranslationAppMobile = (): JSX.Element => {
   const [englishAccent, setEnglishAccent] = useState<EnglishAccent>('en-US');
   const [accentPickerVisible, setAccentPickerVisible] = useState(false);
   const [accentChosen, setAccentChosen] = useState(false);
+  const [englishPresetsOpen, setEnglishPresetsOpen] = useState(false);
+  const [punjabiPresetsOpen, setPunjabiPresetsOpen] = useState(false);
   const [customVoiceText, setCustomVoiceText] = useState('');
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
   const [typedText, setTypedText] = useState('');
@@ -2481,16 +2486,23 @@ const TranslationAppMobile = (): JSX.Element => {
                   {accentChosen ? T.accentLabel(T.accentNames[englishAccent]) : T.selectAccent}
                 </Text>
               </TouchableOpacity>
-              <View style={styles.phrasesGrid}>
-                {testPhrases.map((phrase, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={styles.phraseButton}
-                    onPress={() => speakTest(phrase.english, 'en')}>
-                    <Text style={styles.phraseText}>{phrase.english}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <TouchableOpacity style={styles.voiceOption} onPress={() => setEnglishPresetsOpen(open => !open)}>
+                <Icon name="list" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={[styles.voiceOptionText, styles.presetToggleText]}>{T.presetPhrases}</Text>
+                <Icon name={englishPresetsOpen ? 'expand-less' : 'expand-more'} size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+              {englishPresetsOpen && (
+                <View style={styles.phrasesGrid}>
+                  {testPhrases.map((phrase, index) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={styles.phraseButton}
+                      onPress={() => speakTest(phrase.english, 'en')}>
+                      <Text style={styles.phraseText}>{phrase.english}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
             </View>
 
             <View style={styles.testSection}>
@@ -2498,16 +2510,23 @@ const TranslationAppMobile = (): JSX.Element => {
                 <Icon name="science" size={16} color={theme.textSecondary} style={styles.iconInline} />
                 <Text style={styles.sectionTitle}>{T.testVoiceTitle}</Text>
               </View>
-              <View style={styles.phrasesGrid}>
-                {testPhrases.map((phrase, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={styles.phraseButton}
-                    onPress={() => speakTest(phrase.punjabi, 'pa')}>
-                    <Text style={styles.phraseText}>{phrase.punjabi}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <TouchableOpacity style={styles.voiceOption} onPress={() => setPunjabiPresetsOpen(open => !open)}>
+                <Icon name="list" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={[styles.voiceOptionText, styles.presetToggleText]}>{T.presetPhrases}</Text>
+                <Icon name={punjabiPresetsOpen ? 'expand-less' : 'expand-more'} size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+              {punjabiPresetsOpen && (
+                <View style={styles.phrasesGrid}>
+                  {testPhrases.map((phrase, index) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={styles.phraseButton}
+                      onPress={() => speakTest(phrase.punjabi, 'pa')}>
+                      <Text style={styles.phraseText}>{phrase.punjabi}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
             </View>
 
             <View style={styles.testSection}>
@@ -3092,6 +3111,9 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
   voiceOptionText: {
     fontSize: 14,
     color: theme.textPrimary,
+  },
+  presetToggleText: {
+    flex: 1,
   },
   accentFlag: {
     width: 24,
