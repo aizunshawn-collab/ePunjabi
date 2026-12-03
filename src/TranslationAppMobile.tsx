@@ -213,10 +213,8 @@ const guessVoiceGender = (name: string): 'f' | 'm' | null =>
 const voicesForAccent = (voices: DeviceVoice[], accent: EnglishAccent): DeviceVoice[] =>
   voices.filter(v => v.language.replace('_', '-').toLowerCase() === accent.toLowerCase());
 
-const pickEnglishVoice = (voices: DeviceVoice[], accent: EnglishAccent, gender: 'f' | 'm'): DeviceVoice | undefined => {
-  const sameAccent = voicesForAccent(voices, accent);
-  return sameAccent.find(v => guessVoiceGender(v.name) === gender) ?? sameAccent[0];
-};
+const pickEnglishVoice = (voices: DeviceVoice[], accent: EnglishAccent, gender: 'f' | 'm'): DeviceVoice | undefined =>
+  voicesForAccent(voices, accent).find(v => guessVoiceGender(v.name) === gender);
 
 let cachedDeviceVoices: DeviceVoice[] = [];
 const loadDeviceVoices = async (): Promise<DeviceVoice[]> => {
@@ -260,14 +258,18 @@ const stopAllSpeech = () => {
 
 // Google Cloud TTS via the backend, so both platforms get the same voices and the
 // selected male/female voice. Returns undefined (never throws) on any failure.
-const fetchTtsAudio = async (text: string, language: 'en' | 'pa'): Promise<string | undefined> => {
+const fetchTtsAudio = async (
+  text: string,
+  language: 'en' | 'pa',
+  accent?: EnglishAccent,
+): Promise<string | undefined> => {
   try {
     const response = await fetchWithTimeout(
       `${getBackendUrl()}/tts`,
       {
         method: 'POST',
         headers: backendHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({text, language, voice_gender: currentVoiceGender}),
+        body: JSON.stringify({text, language, voice_gender: currentVoiceGender, accent}),
       },
       30000,
     );
@@ -703,7 +705,11 @@ interface UiStrings {
   englishAccentTitle: string;
   englishAccentHint: string;
   accentNames: Record<EnglishAccent, string>;
-  notOnDevice: string;
+  selectAccent: string;
+  darkModeTitle: string;
+  darkModeOn: string;
+  darkModeOff: string;
+  appLanguageTitle: string;
   femalePremium: string;
   malePremium: string;
   testVoiceTitle: string;
@@ -764,7 +770,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     openMenu: 'Open menu',
     menuHeader: 'Menu',
     menuHome: 'Translate',
-    menuSettings: 'Voice Settings & Test',
+    menuSettings: 'Settings',
     menuHistory: 'History',
     ready: 'Ready for voice translation',
     listening: 'Listening...',
@@ -818,9 +824,13 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     voiceSelectionTitle: 'Voice Selection',
     englishAccentTitle: 'English Accent',
     englishAccentHint:
-      "English is spoken with your device's own voices, so it's instant and free. Which accents and male/female voices you get depends on what your device has installed.",
+      "English uses your device's own voice when it has one for the chosen accent and male/female voice (instant). Otherwise a high-quality online voice is used.",
     accentNames: {'en-US': 'American', 'en-GB': 'British', 'en-AU': 'Australian', 'en-CA': 'Canadian'},
-    notOnDevice: '(not on this device)',
+    selectAccent: 'Select Accent',
+    darkModeTitle: 'Dark Mode',
+    darkModeOn: 'On',
+    darkModeOff: 'Off',
+    appLanguageTitle: 'App Language',
     femalePremium: 'Female (Premium)',
     malePremium: 'Male (Premium)',
     testVoiceTitle: 'Test Punjabi Voice',
@@ -880,7 +890,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     openMenu: 'ਮੀਨੂ ਖੋਲ੍ਹੋ',
     menuHeader: 'ਮੀਨੂ',
     menuHome: 'ਅਨੁਵਾਦ ਕਰੋ',
-    menuSettings: 'ਆਵਾਜ਼ ਸੈਟਿੰਗਾਂ ਅਤੇ ਟੈਸਟ',
+    menuSettings: 'ਸੈਟਿੰਗਾਂ',
     menuHistory: 'ਇਤਿਹਾਸ',
     ready: 'ਵੌਇਸ ਅਨੁਵਾਦ ਲਈ ਤਿਆਰ',
     listening: 'ਸੁਣ ਰਿਹਾ ਹੈ...',
@@ -934,9 +944,13 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     voiceSelectionTitle: 'ਆਵਾਜ਼ ਦੀ ਚੋਣ',
     englishAccentTitle: 'ਅੰਗਰੇਜ਼ੀ ਲਹਿਜਾ',
     englishAccentHint:
-      'ਅੰਗਰੇਜ਼ੀ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਦੀਆਂ ਆਪਣੀਆਂ ਆਵਾਜ਼ਾਂ ਨਾਲ ਬੋਲੀ ਜਾਂਦੀ ਹੈ, ਇਸ ਲਈ ਇਹ ਤੁਰੰਤ ਅਤੇ ਮੁਫ਼ਤ ਹੈ। ਕਿਹੜੇ ਲਹਿਜੇ ਅਤੇ ਮਰਦ/ਔਰਤ ਆਵਾਜ਼ਾਂ ਮਿਲਦੀਆਂ ਹਨ, ਇਹ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਤੇ ਨਿਰਭਰ ਕਰਦਾ ਹੈ।',
+      'ਜੇ ਤੁਹਾਡੇ ਡਿਵਾਈਸ ਕੋਲ ਚੁਣੇ ਲਹਿਜੇ ਅਤੇ ਮਰਦ/ਔਰਤ ਲਈ ਆਪਣੀ ਆਵਾਜ਼ ਹੈ ਤਾਂ ਅੰਗਰੇਜ਼ੀ ਉਸ ਨਾਲ ਬੋਲੀ ਜਾਂਦੀ ਹੈ (ਤੁਰੰਤ)। ਨਹੀਂ ਤਾਂ ਇੱਕ ਉੱਚ-ਗੁਣਵੱਤਾ ਵਾਲੀ ਔਨਲਾਈਨ ਆਵਾਜ਼ ਵਰਤੀ ਜਾਂਦੀ ਹੈ।',
     accentNames: {'en-US': 'ਅਮਰੀਕੀ', 'en-GB': 'ਬ੍ਰਿਟਿਸ਼', 'en-AU': 'ਆਸਟ੍ਰੇਲੀਅਨ', 'en-CA': 'ਕੈਨੇਡੀਅਨ'},
-    notOnDevice: '(ਇਸ ਡਿਵਾਈਸ ਤੇ ਨਹੀਂ)',
+    selectAccent: 'ਲਹਿਜਾ ਚੁਣੋ',
+    darkModeTitle: 'ਡਾਰਕ ਮੋਡ',
+    darkModeOn: 'ਚਾਲੂ',
+    darkModeOff: 'ਬੰਦ',
+    appLanguageTitle: 'ਐਪ ਦੀ ਭਾਸ਼ਾ',
     femalePremium: 'ਔਰਤ (ਪ੍ਰੀਮੀਅਮ)',
     malePremium: 'ਮਰਦ (ਪ੍ਰੀਮੀਅਮ)',
     testVoiceTitle: 'ਪੰਜਾਬੀ ਆਵਾਜ਼ ਦੀ ਜਾਂਚ ਕਰੋ',
@@ -1079,7 +1093,7 @@ const TranslationAppMobile = (): JSX.Element => {
   const [status, setStatus] = useState('Ready for voice translation');
   const [selectedVoice, setSelectedVoice] = useState('pa-IN-Wavenet-A');
   const [englishAccent, setEnglishAccent] = useState<EnglishAccent>('en-US');
-  const [deviceVoices, setDeviceVoices] = useState<DeviceVoice[]>([]);
+  const [accentPickerVisible, setAccentPickerVisible] = useState(false);
   const [customVoiceText, setCustomVoiceText] = useState('');
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
   const [typedText, setTypedText] = useState('');
@@ -1125,15 +1139,14 @@ const TranslationAppMobile = (): JSX.Element => {
   const theme = isDarkMode ? darkTheme : lightTheme;
   const styles = useMemo(() => createStyles(theme), [theme]);
 
-  const toggleDarkMode = () => {
-    setIsDarkMode(prev => {
-      const next = !prev;
-      AsyncStorage.setItem(DARK_MODE_STORAGE_KEY, next ? '1' : '0').catch(() => {
-        // Non-fatal: preference just won't persist across app restarts.
-      });
-      return next;
+  const setDarkMode = (enabled: boolean) => {
+    setIsDarkMode(enabled);
+    AsyncStorage.setItem(DARK_MODE_STORAGE_KEY, enabled ? '1' : '0').catch(() => {
+      // Non-fatal: preference just won't persist across app restarts.
     });
   };
+
+  const toggleDarkMode = () => setDarkMode(!isDarkMode);
 
   useEffect(() => {
     uiLanguageRef.current = uiLanguage;
@@ -1212,19 +1225,18 @@ const TranslationAppMobile = (): JSX.Element => {
   const LANGUAGE_NAMES = LANGUAGE_NAME_MAP[uiLanguage];
   const T = UI_STRINGS[uiLanguage];
 
-  const toggleUiLanguage = () => {
-    setUiLanguage(prev => {
-      const next: UiLang = prev === 'en' ? 'pa' : 'en';
-      if (!isLoading && !isListening && !translatedText) {
-        setStatus(UI_STRINGS[next].ready);
-      }
-      return next;
-    });
+  const chooseUiLanguage = (next: UiLang) => {
+    setUiLanguage(next);
+    if (!isLoading && !isListening && !translatedText) {
+      setStatus(UI_STRINGS[next].ready);
+    }
   };
+
+  const toggleUiLanguage = () => chooseUiLanguage(uiLanguage === 'en' ? 'pa' : 'en');
 
   const menuItems: {key: typeof activeScreen; label: string; icon: string}[] = [
     {key: 'home', label: T.menuHome, icon: 'translate'},
-    {key: 'settings', label: T.menuSettings, icon: 'tune'},
+    {key: 'settings', label: T.menuSettings, icon: 'settings'},
     {key: 'history', label: T.menuHistory, icon: 'history'},
   ];
 
@@ -1266,7 +1278,6 @@ const TranslationAppMobile = (): JSX.Element => {
     Tts.addEventListener('tts-cancel', () => setStatus(UI_STRINGS[uiLanguageRef.current].ready));
     Tts.getInitStatus()
       .then(loadDeviceVoices)
-      .then(setDeviceVoices)
       .catch(() => {});
   };
 
@@ -1918,8 +1929,16 @@ const TranslationAppMobile = (): JSX.Element => {
 
   const speakTranslation = async (text: string, languageCode: string, audioContent?: string) => {
     const generation = speechGeneration;
-    // English uses the device's own voices (instant, free); Punjabi needs the backend voice.
-    const audio = languageCode === 'pa' ? audioContent ?? (await fetchTtsAudio(text, 'pa')) : undefined;
+    // English uses a matching device voice when there is one (instant, free); otherwise the
+    // backend voice for that accent and gender. Punjabi always needs the backend voice.
+    const deviceVoice =
+      languageCode === 'pa' ? undefined : pickEnglishVoice(cachedDeviceVoices, currentEnglishAccent, currentVoiceGender);
+    const audio =
+      languageCode === 'pa'
+        ? audioContent ?? (await fetchTtsAudio(text, 'pa'))
+        : deviceVoice
+        ? undefined
+        : await fetchTtsAudio(text, 'en', currentEnglishAccent);
     if (generation !== speechGeneration) {
       return;
     }
@@ -1935,7 +1954,7 @@ const TranslationAppMobile = (): JSX.Element => {
       const ttsLocale = languageCode === 'pa' ? 'pa-IN' : currentEnglishAccent;
       await Tts.setDefaultLanguage(ttsLocale);
       if (languageCode !== 'pa') {
-        const voice = pickEnglishVoice(cachedDeviceVoices, currentEnglishAccent, currentVoiceGender);
+        const voice = deviceVoice ?? voicesForAccent(cachedDeviceVoices, currentEnglishAccent)[0];
         if (voice) {
           await Tts.setDefaultVoice(voice.id);
         }
@@ -2282,6 +2301,44 @@ const TranslationAppMobile = (): JSX.Element => {
           <>
             <View style={styles.voiceSelector}>
               <View style={styles.sectionTitleRow}>
+                <Icon name="dark-mode" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.darkModeTitle}</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.voiceOption, !isDarkMode && styles.voiceOptionSelected]}
+                onPress={() => setDarkMode(false)}>
+                <Icon name="light-mode" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.darkModeOff}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.voiceOption, isDarkMode && styles.voiceOptionSelected]}
+                onPress={() => setDarkMode(true)}>
+                <Icon name="dark-mode" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.darkModeOn}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.voiceSelector}>
+              <View style={styles.sectionTitleRow}>
+                <Icon name="language" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                <Text style={styles.sectionTitle}>{T.appLanguageTitle}</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.voiceOption, uiLanguage === 'en' && styles.voiceOptionSelected]}
+                onPress={() => chooseUiLanguage('en')}>
+                <Icon name="translate" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>English</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.voiceOption, uiLanguage === 'pa' && styles.voiceOptionSelected]}
+                onPress={() => chooseUiLanguage('pa')}>
+                <Icon name="translate" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>ਪੰਜਾਬੀ</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.voiceSelector}>
+              <View style={styles.sectionTitleRow}>
                 <Icon name="record-voice-over" size={16} color={theme.textSecondary} style={styles.iconInline} />
                 <Text style={styles.sectionTitle}>{T.sttSectionTitle}</Text>
               </View>
@@ -2349,28 +2406,38 @@ const TranslationAppMobile = (): JSX.Element => {
               </TouchableOpacity>
             </View>
 
-            <View style={styles.voiceSelector}>
-              <View style={styles.sectionTitleRow}>
-                <Icon name="public" size={16} color={theme.textSecondary} style={styles.iconInline} />
-                <Text style={styles.sectionTitle}>{T.englishAccentTitle}</Text>
-              </View>
-              <Text style={styles.settingHint}>{T.englishAccentHint}</Text>
-              {ENGLISH_ACCENTS.map(accent => {
-                const available = voicesForAccent(deviceVoices, accent).length > 0;
-                return (
-                  <TouchableOpacity
-                    key={accent}
-                    style={[styles.voiceOption, englishAccent === accent && styles.voiceOptionSelected]}
-                    onPress={() => chooseEnglishAccent(accent)}>
-                    <Image source={imageSource(ACCENT_FLAGS[accent])} style={styles.accentFlag} />
-                    <Text style={styles.voiceOptionText}>
-                      {T.accentNames[accent]}
-                      {available ? '' : ` ${T.notOnDevice}`}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <Modal
+              visible={accentPickerVisible}
+              animationType="fade"
+              transparent
+              onRequestClose={() => setAccentPickerVisible(false)}>
+              <TouchableOpacity
+                style={styles.accentModalOverlay}
+                activeOpacity={1}
+                onPress={() => setAccentPickerVisible(false)}>
+                <View
+                  style={[styles.voiceSelector, styles.accentModalCard]}
+                  onStartShouldSetResponder={() => true}>
+                  <View style={styles.sectionTitleRow}>
+                    <Icon name="public" size={16} color={theme.textSecondary} style={styles.iconInline} />
+                    <Text style={styles.sectionTitle}>{T.englishAccentTitle}</Text>
+                  </View>
+                  <Text style={styles.settingHint}>{T.englishAccentHint}</Text>
+                  {ENGLISH_ACCENTS.map(accent => (
+                    <TouchableOpacity
+                      key={accent}
+                      style={[styles.voiceOption, englishAccent === accent && styles.voiceOptionSelected]}
+                      onPress={() => {
+                        chooseEnglishAccent(accent);
+                        setAccentPickerVisible(false);
+                      }}>
+                      <Image source={imageSource(ACCENT_FLAGS[accent])} style={styles.accentFlag} />
+                      <Text style={styles.voiceOptionText}>{T.accentNames[accent]}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </TouchableOpacity>
+            </Modal>
 
             <View style={styles.testSection}>
               <View style={styles.sectionTitleRow}>
@@ -2394,6 +2461,10 @@ const TranslationAppMobile = (): JSX.Element => {
                 <Icon name="science" size={16} color={theme.textSecondary} style={styles.iconInline} />
                 <Text style={styles.sectionTitle}>{T.testEnglishVoiceTitle}</Text>
               </View>
+              <TouchableOpacity style={styles.voiceOption} onPress={() => setAccentPickerVisible(true)}>
+                <Icon name="public" size={16} color={theme.accent} style={styles.iconInline} />
+                <Text style={styles.voiceOptionText}>{T.selectAccent}</Text>
+              </TouchableOpacity>
               <View style={styles.phrasesGrid}>
                 {testPhrases.map((phrase, index) => (
                   <TouchableOpacity
@@ -2577,6 +2648,17 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
   menuOverlay: {
     flex: 1,
     backgroundColor: theme.overlay,
+  },
+  accentModalOverlay: {
+    flex: 1,
+    backgroundColor: theme.overlay,
+    justifyContent: 'center',
+    padding: 20,
+  },
+  accentModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
   },
   menuDrawer: {
     width: 250,
