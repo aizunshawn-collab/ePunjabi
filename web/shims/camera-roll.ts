@@ -17,7 +17,7 @@ async function save(uri: string, _options?: {type?: string}): Promise<string> {
   link.href = objectUrl;
   link.download = 'translated_document.png';
   link.click();
-  URL.revokeObjectURL(objectUrl);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
   return uri;
 }
 

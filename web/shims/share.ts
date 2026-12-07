@@ -11,7 +11,7 @@ function downloadBlob(blob: Blob, filename: string): void {
   link.href = objectUrl;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(objectUrl);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
 }
 
 async function open({url, type}: ShareOptions): Promise<void> {

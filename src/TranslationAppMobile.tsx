@@ -562,6 +562,41 @@ const scanPhotoLocalAI = async (
   };
 };
 
+type DigitalPage = {png: string; pdf: string}; // base64
+type DigitalDocument = {
+  sourceLang: 'en' | 'pa';
+  targetLang: 'en' | 'pa';
+  original: DigitalPage;
+  translated: DigitalPage;
+};
+
+// Clean digital copy of a photographed paper document (straightened, lines/boxes
+// redrawn), in its own language and translated - see document_digitizer.py.
+const digitizeDocumentLocalAI = async (imageBase64: string, gender: 'm' | 'f'): Promise<DigitalDocument> => {
+  const response = await fetchWithTimeout(
+    `${getBackendUrl()}/digitize-document`,
+    {
+      method: 'POST',
+      headers: backendHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify({image: imageBase64, gender}),
+    },
+    AI_BACKEND_DOCUMENT_TIMEOUT_MS,
+  );
+  if (!response.ok) {
+    throw new Error(describeBackendError('AI backend document digitizing', response.status));
+  }
+  const data = await response.json();
+  if (typeof data.translated?.png !== 'string' || typeof data.original?.png !== 'string') {
+    throw new Error('AI backend returned no document');
+  }
+  return {
+    sourceLang: data.source_lang,
+    targetLang: data.target_lang,
+    original: data.original,
+    translated: data.translated,
+  };
+};
+
 type LocalDocumentResult = {
   outputType: 'image' | 'pdf';
   data: string; // base64
@@ -779,6 +814,13 @@ interface UiStrings {
   documentSaved: string;
   documentSaveFailed: (err: string) => string;
   documentPrintFailed: (err: string) => string;
+  digitalDocTitle: string;
+  digitizingDocument: string;
+  digitizeFailed: (err: string) => string;
+  translatedVersion: string;
+  originalVersion: string;
+  saveToPhotos: string;
+  savePdf: string;
 }
 
 const UI_STRINGS: Record<UiLang, UiStrings> = {
@@ -905,6 +947,13 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     documentSaved: 'Saved.',
     documentSaveFailed: err => `Could not save: ${err}`,
     documentPrintFailed: err => `Could not print: ${err}`,
+    digitalDocTitle: 'Digital Document',
+    digitizingDocument: 'Creating a digital copy of the document...',
+    digitizeFailed: err => `Could not create a digital copy of the document: ${err}`,
+    translatedVersion: 'Translated',
+    originalVersion: 'Original',
+    saveToPhotos: 'Save to Photos',
+    savePdf: 'Save PDF / Drive',
   },
   pa: {
     appTitle: 'ePunjabi',
@@ -1029,6 +1078,13 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     documentSaved: 'ਸੰਭਾਲਿਆ ਗਿਆ।',
     documentSaveFailed: err => `ਸੰਭਾਲਿਆ ਨਹੀਂ ਜਾ ਸਕਿਆ: ${err}`,
     documentPrintFailed: err => `ਪ੍ਰਿੰਟ ਨਹੀਂ ਹੋ ਸਕਿਆ: ${err}`,
+    digitalDocTitle: 'ਡਿਜੀਟਲ ਦਸਤਾਵੇਜ਼',
+    digitizingDocument: 'ਦਸਤਾਵੇਜ਼ ਦੀ ਡਿਜੀਟਲ ਕਾਪੀ ਬਣਾਈ ਜਾ ਰਹੀ ਹੈ...',
+    digitizeFailed: err => `ਦਸਤਾਵੇਜ਼ ਦੀ ਡਿਜੀਟਲ ਕਾਪੀ ਨਹੀਂ ਬਣ ਸਕੀ: ${err}`,
+    translatedVersion: 'ਅਨੁਵਾਦਿਤ',
+    originalVersion: 'ਅਸਲ',
+    saveToPhotos: 'ਫੋਟੋਆਂ ਵਿੱਚ ਸੰਭਾਲੋ',
+    savePdf: 'PDF / ਡਰਾਈਵ ਵਿੱਚ ਸੰਭਾਲੋ',
   },
 };
 
@@ -1145,6 +1201,10 @@ const TranslationAppMobile = (): JSX.Element => {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [feedbackState, setFeedbackState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [isScanningPhoto, setIsScanningPhoto] = useState(false);
+  const [digitalDoc, setDigitalDoc] = useState<DigitalDocument | null>(null);
+  const [digitalDocView, setDigitalDocView] = useState<'translated' | 'original'>('translated');
+  const [isDigitizing, setIsDigitizing] = useState(false);
+  const digitizeIdRef = useRef(0);
   const [isProcessingDocument, setIsProcessingDocument] = useState(false);
   const [documentResult, setDocumentResult] = useState<LocalDocumentResult | null>(null);
   const [documentLocalPath, setDocumentLocalPath] = useState<string | null>(null);
@@ -1607,6 +1667,9 @@ const TranslationAppMobile = (): JSX.Element => {
     setIsLoading(false);
     setIsProcessingSpeech(false);
     setIsScanningPhoto(false);
+    setDigitalDoc(null);
+    setIsDigitizing(false);
+    digitizeIdRef.current += 1;
     setInputText('');
     setTranslatedText('');
     setTypedText('');
@@ -1622,6 +1685,7 @@ const TranslationAppMobile = (): JSX.Element => {
     }
     setInputText('');
     setTranslatedText('');
+    setDigitalDoc(null);
     setIsScanningPhoto(true);
     setStatus(T.scanningPhoto);
     const requestId = translationRequestIdRef.current;
@@ -1636,6 +1700,8 @@ const TranslationAppMobile = (): JSX.Element => {
         return;
       }
       setIsScanningPhoto(false);
+      setInputText(recognizedText);
+      createDigitalDocument(asset.base64);
       translateAndSpeak(recognizedText);
     } catch (error) {
       console.error('OCR error:', error);
@@ -1644,6 +1710,90 @@ const TranslationAppMobile = (): JSX.Element => {
       }
     } finally {
       setIsScanningPhoto(false);
+    }
+  };
+
+  // Runs alongside the spoken translation of a scanned photo; shown once ready.
+  const createDigitalDocument = async (imageBase64: string) => {
+    const id = ++digitizeIdRef.current;
+    setDigitalDoc(null);
+    setDigitalDocView('translated');
+    setIsDigitizing(true);
+    try {
+      const doc = await digitizeDocumentLocalAI(imageBase64, speakerGender);
+      if (id === digitizeIdRef.current) {
+        setDigitalDoc(doc);
+      }
+    } catch (error) {
+      console.error('Digitize document error:', error);
+      if (id === digitizeIdRef.current) {
+        Alert.alert(T.digitizeFailed(String(error)));
+      }
+    } finally {
+      if (id === digitizeIdRef.current) {
+        setIsDigitizing(false);
+      }
+    }
+  };
+
+  const writeDigitalPage = async (kind: 'png' | 'pdf') => {
+    if (!digitalDoc) {
+      return null;
+    }
+    const name = digitalDocView === 'translated' ? `document_${LANGUAGE_NAMES[digitalDoc.targetLang]}` : 'document';
+    const path = `${RNFS.CachesDirectoryPath}/${name.replace(/\s+/g, '_')}_${Date.now()}.${kind}`;
+    await RNFS.writeFile(path, digitalDoc[digitalDocView][kind], 'base64');
+    return path;
+  };
+
+  const saveDigitalToPhotos = async () => {
+    try {
+      const path = await writeDigitalPage('png');
+      if (!path) {
+        return;
+      }
+      if (Platform.OS === 'web') {
+        // Browsers have no photo library; the share sheet offers "Save Image" on phones.
+        await Share.open({url: `file://${path}`, type: 'image/png', failOnCancel: false});
+        return;
+      }
+      await CameraRoll.save(`file://${path}`, {type: 'photo'});
+      Alert.alert(T.documentSaved);
+    } catch (error) {
+      console.error('Save digital document error:', error);
+      Alert.alert(T.documentSaveFailed(String(error)));
+    }
+  };
+
+  // The share sheet is where Files, Google Drive, email, etc. live on both phones and browsers.
+  const saveDigitalPdf = async () => {
+    try {
+      const path = await writeDigitalPage('pdf');
+      if (path) {
+        await Share.open({url: `file://${path}`, type: 'application/pdf', failOnCancel: false});
+      }
+    } catch (error) {
+      console.error('Share digital document error:', error);
+      Alert.alert(T.documentSaveFailed(String(error)));
+    }
+  };
+
+  const printDigitalDocument = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        const path = await writeDigitalPage('png');
+        if (path) {
+          await RNPrint.print({html: `<img src="file://${path}" style="width:100%;" />`});
+        }
+        return;
+      }
+      const path = await writeDigitalPage('pdf');
+      if (path) {
+        await RNPrint.print({filePath: path});
+      }
+    } catch (error) {
+      console.error('Print digital document error:', error);
+      Alert.alert(T.documentPrintFailed(String(error)));
     }
   };
 
@@ -2363,6 +2513,54 @@ const TranslationAppMobile = (): JSX.Element => {
                 </TouchableOpacity>
               </>
             )}
+
+            {isDigitizing && !digitalDoc && (
+              <View style={styles.documentResultCard}>
+                <View style={styles.textBoxTitleRow}>
+                  <ActivityIndicator size="small" color={theme.accent} style={styles.iconInline} />
+                  <Text style={styles.settingHint}>{T.digitizingDocument}</Text>
+                </View>
+              </View>
+            )}
+
+            {!!digitalDoc && (
+              <View style={styles.documentResultCard}>
+                <Text style={styles.documentResultTitle}>{T.digitalDocTitle}</Text>
+                <View style={styles.docToggleRow}>
+                  {(['translated', 'original'] as const).map(view => (
+                    <TouchableOpacity
+                      key={view}
+                      style={[styles.docToggle, digitalDocView === view && styles.docToggleSelected]}
+                      onPress={() => setDigitalDocView(view)}>
+                      <Text style={[styles.docToggleText, digitalDocView === view && styles.docToggleTextSelected]}>
+                        {view === 'translated'
+                          ? `${T.translatedVersion} (${LANGUAGE_NAMES[digitalDoc.targetLang]})`
+                          : `${T.originalVersion} (${LANGUAGE_NAMES[digitalDoc.sourceLang]})`}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Image
+                  source={{uri: `data:image/png;base64,${digitalDoc[digitalDocView].png}`}}
+                  style={styles.digitalDocImage}
+                  resizeMode="contain"
+                />
+                <View style={[styles.documentActionRow, styles.docActionRowWrap]}>
+                  <TouchableOpacity style={[styles.documentActionButton, styles.docActionButton]} onPress={saveDigitalToPhotos}>
+                    <Icon name="photo-library" size={18} color="#ffffff" />
+                    <Text style={styles.documentActionText}>{T.saveToPhotos}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.documentActionButton, styles.docActionButton]} onPress={saveDigitalPdf}>
+                    <Icon name="picture-as-pdf" size={18} color="#ffffff" />
+                    <Text style={styles.documentActionText}>{T.savePdf}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.documentActionButton, styles.docActionButton]} onPress={printDigitalDocument}>
+                    <Icon name="print" size={18} color="#ffffff" />
+                    <Text style={styles.documentActionText}>{T.printAction}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
             {inputMode === 'voice' && <View style={styles.flexSpacer} />}
           </>
         )}
@@ -3080,6 +3278,46 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
     backgroundColor: theme.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  digitalDocImage: {
+    width: '100%',
+    aspectRatio: 0.72,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  docToggleRow: {
+    flexDirection: 'row',
+    alignSelf: 'stretch',
+    marginBottom: 10,
+  },
+  docToggle: {
+    flex: 1,
+    paddingVertical: 8,
+    marginHorizontal: 3,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: theme.border,
+    backgroundColor: theme.surfaceAlt,
+    alignItems: 'center',
+  },
+  docToggleSelected: {
+    borderColor: theme.accent,
+    backgroundColor: theme.accentSoft,
+  },
+  docToggleText: {
+    fontSize: 13,
+    color: theme.textPrimary,
+  },
+  docToggleTextSelected: {
+    color: theme.accent,
+    fontWeight: '600',
+  },
+  docActionRowWrap: {
+    flexWrap: 'wrap',
+  },
+  docActionButton: {
+    marginVertical: 4,
   },
   documentFidelityNote: {
     fontSize: 12,

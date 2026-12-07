@@ -28,6 +28,18 @@ async function print(options: PrintOptions): Promise<void> {
   }
   const typedBlob = new Blob([blob], {type: mimeType});
   const objectUrl = URL.createObjectURL(typedBlob);
+  if (mimeType.startsWith('image/')) {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      throw new Error('Pop-up blocked - allow pop-ups to print');
+    }
+    printWindow.document.write(
+      '<html><head><title>Print</title><style>@page{margin:0}body{margin:0}img{width:100%;display:block}</style></head>' +
+        `<body><img src="${objectUrl}" onload="setTimeout(function(){window.focus();window.print();},100)"></body></html>`,
+    );
+    printWindow.document.close();
+    return;
+  }
   const printWindow = window.open(objectUrl, '_blank');
   printWindow?.addEventListener('load', () => printWindow.print());
 }
