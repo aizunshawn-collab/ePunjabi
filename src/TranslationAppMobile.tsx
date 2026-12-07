@@ -13,6 +13,7 @@ import {
   Modal,
   StatusBar,
   Image,
+  Clipboard,
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
@@ -676,6 +677,8 @@ interface UiStrings {
   modeSwitchPunjabi: string;
   autoSlowerNote: string;
   replayButton: string;
+  copyButton: string;
+  copiedButton: string;
   muteButton: string;
   unmuteButton: string;
   speakNowEnglishOnly: string;
@@ -797,6 +800,8 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     modeSwitchPunjabi: 'Punjabi',
     autoSlowerNote: 'Auto-detect adds a second or two. Pick a language for faster translations.',
     replayButton: 'Replay',
+    copyButton: 'Copy',
+    copiedButton: 'Copied',
     muteButton: 'Mute',
     unmuteButton: 'Unmute',
     speakNowEnglishOnly: 'Speak now in English...',
@@ -919,6 +924,8 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     modeSwitchPunjabi: 'ਪੰਜਾਬੀ',
     autoSlowerNote: 'ਆਟੋ ਪਛਾਣ ਨਾਲ ਇੱਕ-ਦੋ ਸਕਿੰਟ ਵੱਧ ਲੱਗਦੇ ਹਨ। ਤੇਜ਼ ਅਨੁਵਾਦ ਲਈ ਭਾਸ਼ਾ ਚੁਣੋ।',
     replayButton: 'ਦੁਬਾਰਾ ਸੁਣੋ',
+    copyButton: 'ਕਾਪੀ ਕਰੋ',
+    copiedButton: 'ਕਾਪੀ ਹੋ ਗਿਆ',
     muteButton: 'ਆਵਾਜ਼ ਬੰਦ',
     unmuteButton: 'ਆਵਾਜ਼ ਚਾਲੂ',
     speakNowEnglishOnly: 'ਹੁਣ ਸਿਰਫ਼ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਬੋਲੋ...',
@@ -1155,6 +1162,9 @@ const TranslationAppMobile = (): JSX.Element => {
   // the latest request before overwriting `status` with its warning.
   const translationRequestIdRef = useRef(0);
   const [isMuted, setIsMuted] = useState(false);
+  // 'current' for the live translation card, otherwise the history entry's time.
+  const [copiedKey, setCopiedKey] = useState<'current' | number | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Read inside the async speak loop, which would otherwise see a stale isMuted.
   const mutedRef = useRef(false);
 
@@ -1944,6 +1954,24 @@ const TranslationAppMobile = (): JSX.Element => {
     }
   };
 
+  const copyTranslation = async (text: string, key: 'current' | number) => {
+    try {
+      const webClipboard = Platform.OS === 'web' ? (globalThis as any).navigator?.clipboard : undefined;
+      if (webClipboard?.writeText) {
+        await webClipboard.writeText(text);
+      } else {
+        Clipboard.setString(text);
+      }
+    } catch {
+      Clipboard.setString(text);
+    }
+    setCopiedKey(key);
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = setTimeout(() => setCopiedKey(null), 2000);
+  };
+
   // Plays the whole translation again (even when muted - the user asked for it).
   const replayTranslation = () => {
     stopAllSpeech();
@@ -2300,6 +2328,16 @@ const TranslationAppMobile = (): JSX.Element => {
                         <Text style={styles.audioControlText}>{T.replayButton}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
+                        style={[styles.audioControl, (isLoading || !translatedText) && styles.audioControlDisabled]}
+                        onPress={() => copyTranslation(translatedText, 'current')}
+                        disabled={isLoading || !translatedText}
+                        accessibilityLabel={T.copyButton}>
+                        <Icon name={copiedKey === 'current' ? 'check' : 'content-copy'} size={16} color={theme.accent} />
+                        <Text style={styles.audioControlText}>
+                          {copiedKey === 'current' ? T.copiedButton : T.copyButton}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
                         style={[styles.audioControl, isMuted && styles.audioControlActive]}
                         onPress={toggleMute}
                         accessibilityLabel={isMuted ? T.unmuteButton : T.muteButton}>
@@ -2577,6 +2615,12 @@ const TranslationAppMobile = (): JSX.Element => {
                     speakTranslation(entry.translation, entry.targetLang);
                   }}>
                   <Icon name="volume-up" size={22} color={theme.accent} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.historyPlay}
+                  accessibilityLabel={copiedKey === entry.time ? T.copiedButton : T.copyButton}
+                  onPress={() => copyTranslation(entry.translation, entry.time)}>
+                  <Icon name={copiedKey === entry.time ? 'check' : 'content-copy'} size={22} color={theme.accent} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.historyPlay}
