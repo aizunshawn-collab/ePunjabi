@@ -819,8 +819,7 @@ interface UiStrings {
   digitizeFailed: (err: string) => string;
   translatedVersion: string;
   originalVersion: string;
-  saveToPhotos: string;
-  savePdf: string;
+  shareDocument: string;
 }
 
 const UI_STRINGS: Record<UiLang, UiStrings> = {
@@ -952,8 +951,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     digitizeFailed: err => `Could not create a digital copy of the document: ${err}`,
     translatedVersion: 'Translated',
     originalVersion: 'Original',
-    saveToPhotos: 'Save to Photos',
-    savePdf: 'Save PDF / Drive',
+    shareDocument: 'Share / Save',
   },
   pa: {
     appTitle: 'ePunjabi',
@@ -1083,8 +1081,7 @@ const UI_STRINGS: Record<UiLang, UiStrings> = {
     digitizeFailed: err => `ਦਸਤਾਵੇਜ਼ ਦੀ ਡਿਜੀਟਲ ਕਾਪੀ ਨਹੀਂ ਬਣ ਸਕੀ: ${err}`,
     translatedVersion: 'ਅਨੁਵਾਦਿਤ',
     originalVersion: 'ਅਸਲ',
-    saveToPhotos: 'ਫੋਟੋਆਂ ਵਿੱਚ ਸੰਭਾਲੋ',
-    savePdf: 'PDF / ਡਰਾਈਵ ਵਿੱਚ ਸੰਭਾਲੋ',
+    shareDocument: 'ਸਾਂਝਾ ਕਰੋ / ਸੰਭਾਲੋ',
   },
 };
 
@@ -1736,64 +1733,26 @@ const TranslationAppMobile = (): JSX.Element => {
     }
   };
 
-  const writeDigitalPage = async (kind: 'png' | 'pdf') => {
+  const writeDigitalPage = async () => {
     if (!digitalDoc) {
       return null;
     }
     const name = digitalDocView === 'translated' ? `document_${LANGUAGE_NAMES[digitalDoc.targetLang]}` : 'document';
-    const path = `${RNFS.CachesDirectoryPath}/${name.replace(/\s+/g, '_')}_${Date.now()}.${kind}`;
-    await RNFS.writeFile(path, digitalDoc[digitalDocView][kind], 'base64');
+    const path = `${RNFS.CachesDirectoryPath}/${name.replace(/\s+/g, '_')}_${Date.now()}.png`;
+    await RNFS.writeFile(path, digitalDoc[digitalDocView].png, 'base64');
     return path;
   };
 
-  const saveDigitalToPhotos = async () => {
+  // An image works with every share target: Save to Photos, Files, Drive, Gmail, Print, messaging apps.
+  const shareDigitalDocument = async () => {
     try {
-      const path = await writeDigitalPage('png');
-      if (!path) {
-        return;
-      }
-      if (Platform.OS === 'web') {
-        // Browsers have no photo library; the share sheet offers "Save Image" on phones.
-        await Share.open({url: `file://${path}`, type: 'image/png', failOnCancel: false});
-        return;
-      }
-      await CameraRoll.save(`file://${path}`, {type: 'photo'});
-      Alert.alert(T.documentSaved);
-    } catch (error) {
-      console.error('Save digital document error:', error);
-      Alert.alert(T.documentSaveFailed(String(error)));
-    }
-  };
-
-  // The share sheet is where Files, Google Drive, email, etc. live on both phones and browsers.
-  const saveDigitalPdf = async () => {
-    try {
-      const path = await writeDigitalPage('pdf');
+      const path = await writeDigitalPage();
       if (path) {
-        await Share.open({url: `file://${path}`, type: 'application/pdf', failOnCancel: false});
+        await Share.open({url: `file://${path}`, type: 'image/png', failOnCancel: false});
       }
     } catch (error) {
       console.error('Share digital document error:', error);
       Alert.alert(T.documentSaveFailed(String(error)));
-    }
-  };
-
-  const printDigitalDocument = async () => {
-    try {
-      if (Platform.OS === 'web') {
-        const path = await writeDigitalPage('png');
-        if (path) {
-          await RNPrint.print({html: `<img src="file://${path}" style="width:100%;" />`});
-        }
-        return;
-      }
-      const path = await writeDigitalPage('pdf');
-      if (path) {
-        await RNPrint.print({filePath: path});
-      }
-    } catch (error) {
-      console.error('Print digital document error:', error);
-      Alert.alert(T.documentPrintFailed(String(error)));
     }
   };
 
@@ -2545,18 +2504,10 @@ const TranslationAppMobile = (): JSX.Element => {
                   style={styles.digitalDocImage}
                   resizeMode="contain"
                 />
-                <View style={[styles.documentActionRow, styles.docActionRowWrap]}>
-                  <TouchableOpacity style={[styles.documentActionButton, styles.docActionButton]} onPress={saveDigitalToPhotos}>
-                    <Icon name="photo-library" size={18} color="#ffffff" />
-                    <Text style={styles.documentActionText}>{T.saveToPhotos}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={[styles.documentActionButton, styles.docActionButton]} onPress={saveDigitalPdf}>
-                    <Icon name="picture-as-pdf" size={18} color="#ffffff" />
-                    <Text style={styles.documentActionText}>{T.savePdf}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={[styles.documentActionButton, styles.docActionButton]} onPress={printDigitalDocument}>
-                    <Icon name="print" size={18} color="#ffffff" />
-                    <Text style={styles.documentActionText}>{T.printAction}</Text>
+                <View style={styles.documentActionRow}>
+                  <TouchableOpacity style={styles.documentActionButton} onPress={shareDigitalDocument}>
+                    <Icon name="share" size={18} color="#ffffff" />
+                    <Text style={styles.documentActionText}>{T.shareDocument}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -3312,12 +3263,6 @@ const createStyles = (theme: ThemeColors) => StyleSheet.create({
   docToggleTextSelected: {
     color: theme.accent,
     fontWeight: '600',
-  },
-  docActionRowWrap: {
-    flexWrap: 'wrap',
-  },
-  docActionButton: {
-    marginVertical: 4,
   },
   documentFidelityNote: {
     fontSize: 12,
