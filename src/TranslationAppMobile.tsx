@@ -161,10 +161,9 @@ const AI_BACKEND_HEALTH_TIMEOUT_MS = 8000;
 // backend fails the same way a dead one does. Normal warm-server calls
 // never hit this - it only ever matters right after an idle period.
 const AI_BACKEND_WAKEUP_TIMEOUT_MS = 100000;
-// Tesseract OCR runs twice (once per language) when the caller doesn't know
-// which script the photo contains, and the first photo after a restart also
-// loads the Punjabi photo reader, so give it a generous budget.
-const AI_BACKEND_OCR_TIMEOUT_MS = 90000;
+// Photos beyond the monthly free Google Vision limit are read by Surya OCR on the
+// server's CPU, which can take a minute or two per photo.
+const AI_BACKEND_OCR_TIMEOUT_MS = 180000;
 // Document recreation translates every detected text block/line as a
 // SEPARATE IndicTrans2 call (one per paragraph for a photo, one per line
 // for a PDF), and a multi-page PDF repeats that per page - the per-call
