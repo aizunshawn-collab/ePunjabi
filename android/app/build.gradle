@@ -24,8 +24,15 @@ android {
         applicationId "com.punjabi.voicetranslator"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
+        versionCode 7
         versionName "1.1"
+    }
+
+    packagingOptions {
+        // Fresco native code is disabled in MainApplication; these prebuilt libs aren't 16 KB-page aligned.
+        jniLibs {
+            excludes += ['**/libimagepipeline.so', '**/libnative-imagetranscoder.so']
+        }
     }
 
     signingConfigs {

@@ -7,6 +7,12 @@ import com.facebook.react.ReactNativeHost;
 import com.facebook.react.ReactPackage;
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint;
 import com.facebook.react.defaults.DefaultReactNativeHost;
+import com.facebook.react.modules.network.OkHttpClientProvider;
+import com.facebook.react.shell.MainPackageConfig;
+import com.facebook.imagepipeline.backends.okhttp3.OkHttpImagePipelineConfigFactory;
+import com.facebook.imagepipeline.core.ImagePipelineConfig;
+import com.facebook.imagepipeline.core.ImageTranscoderType;
+import com.facebook.imagepipeline.core.MemoryChunkType;
 import com.facebook.soloader.SoLoader;
 import java.util.List;
 
@@ -21,9 +27,15 @@ public class MainApplication extends Application implements ReactApplication {
 
         @Override
         protected List<ReactPackage> getPackages() {
-          @SuppressWarnings("UnnecessaryLocalVariable")
-          List<ReactPackage> packages = new PackageList(this).getPackages();
-          return packages;
+          // Fresco's native libraries aren't 16 KB-page compatible; its Java code paths do the same job.
+          ImagePipelineConfig.Builder frescoBuilder =
+              OkHttpImagePipelineConfigFactory.newBuilder(getApplication(), OkHttpClientProvider.createClient())
+                  .setDownsampleEnabled(false)
+                  .setMemoryChunkType(MemoryChunkType.BUFFER_MEMORY)
+                  .setImageTranscoderType(ImageTranscoderType.JAVA_TRANSCODER);
+          frescoBuilder.experiment().setNativeCodeDisabled(true);
+          MainPackageConfig config = new MainPackageConfig.Builder().setFrescoConfig(frescoBuilder.build()).build();
+          return new PackageList(this, config).getPackages();
         }
 
         @Override

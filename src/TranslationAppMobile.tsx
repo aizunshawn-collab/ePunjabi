@@ -1425,37 +1425,6 @@ const TranslationAppMobile = (): JSX.Element => {
     }
   };
 
-  // Requested lazily (only when the user picks "Gallery" from the Scan Photo
-  // menu). Android 13+ uses READ_MEDIA_IMAGES; older versions use
-  // READ_EXTERNAL_STORAGE (declared with maxSdkVersion=32 in the manifest).
-  const requestGalleryPermission = async (): Promise<boolean> => {
-    if (Platform.OS !== 'android') {
-      return true;
-    }
-    try {
-      const strings = UI_STRINGS[uiLanguageRef.current];
-      const permission =
-        Platform.Version >= 33
-          ? PermissionsAndroid.PERMISSIONS.READ_MEDIA_IMAGES
-          : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
-      const granted = await PermissionsAndroid.request(permission, {
-        title: strings.galleryPermissionTitle,
-        message: strings.galleryPermissionMessage,
-        buttonNeutral: strings.askLater,
-        buttonNegative: strings.cancel,
-        buttonPositive: strings.ok,
-      });
-      if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-        Alert.alert(strings.permissionDeniedTitle, strings.permissionDeniedMessage);
-        return false;
-      }
-      return true;
-    } catch (err) {
-      console.warn(err);
-      return false;
-    }
-  };
-
   const initializeVoice = () => {
     Voice.onSpeechStart = () => {
       setStatus(UI_STRINGS[uiLanguageRef.current].listening);
@@ -1769,10 +1738,6 @@ const TranslationAppMobile = (): JSX.Element => {
   };
 
   const scanPhotoFromGallery = async () => {
-    const granted = await requestGalleryPermission();
-    if (!granted) {
-      return;
-    }
     const response = await launchImageLibrary({mediaType: 'photo', includeBase64: true, quality: 0.8});
     if (response.didCancel || response.errorCode) {
       return;
@@ -1842,10 +1807,6 @@ const TranslationAppMobile = (): JSX.Element => {
   };
 
   const translateDocumentFromGallery = async () => {
-    const granted = await requestGalleryPermission();
-    if (!granted) {
-      return;
-    }
     const response = await launchImageLibrary({mediaType: 'photo', includeBase64: true, quality: 0.9});
     if (response.didCancel || response.errorCode || !response.assets?.[0]?.base64) {
       return;
